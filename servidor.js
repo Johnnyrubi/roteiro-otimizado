@@ -8,6 +8,10 @@ try { process.loadEnvFile(); } catch { /* sem .env */ }
 const porta = Number(process.env.PORT ?? 3000);
 const raiz = import.meta.dirname ?? process.cwd();
 const google = process.env.GOOGLE_API_KEY ? criarClienteGoogle({ chave: process.env.GOOGLE_API_KEY }) : null;
+const enderecos = [`localhost:${porta}`, `127.0.0.1:${porta}`];
+// No GitHub Codespaces, a tela abre em um endereço próprio, privado por padrão.
+const { CODESPACE_NAME: codespace, GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: dominio } = process.env;
+if (codespace && dominio) enderecos.push(`${codespace}-${porta}.${dominio}`);
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 
 const servidor = createServer(async (req, res) => {
@@ -21,7 +25,7 @@ const servidor = createServer(async (req, res) => {
 
     if (url.pathname.startsWith('/api/')) {
       // Impede que outros sites abertos no navegador gastem a sua cota.
-      const local = [`localhost:${porta}`, `127.0.0.1:${porta}`].includes(req.headers.host);
+      const local = enderecos.includes(req.headers.host);
       if (!local || req.headers['sec-fetch-site'] === 'cross-site') return json(403, { erro: 'Acesso negado.' });
       if (url.pathname === '/api/estado') return json(200, { google: Boolean(google), chaveDoMapa: google ? process.env.GOOGLE_MAPS_BROWSER_KEY || null : null });
       if (!google) return json(503, { erro: 'Falta GOOGLE_API_KEY no servidor.' });

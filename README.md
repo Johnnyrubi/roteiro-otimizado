@@ -33,6 +33,10 @@ const roteiro = montarRoteiro({
 
 `npm run tela` sobe um servidor só para o seu computador. Sem `GOOGLE_API_KEY`, a tela usa lugares de exemplo do Recife; com a chave no `.env`, busca lugares e horários no Google. A chave fica no servidor.
 
+### Sem instalar nada
+
+Abra no [GitHub Codespaces](https://codespaces.new/Johnnyrubi/roteiro-otimizado/tree/mapa-com-ruas) e clique em "Create codespace". A tela inicia sozinha; se a aba não abrir, vá em "Ports" (Portas) e abra a porta 3000. Mantenha a porta privada. Quando terminar, pare o codespace em https://github.com/codespaces para não gastar a cota.
+
 O mapa mostra ruas de verdade:
 
 - **Sem chave:** OpenStreetMap. O botão "Traçar pelas ruas" usa o servidor público do OSRM, que é só para testes sem fins comerciais.
