@@ -1,5 +1,5 @@
 import {
-  avaliarOrdem, criarClienteGoogle, lerLugares, linkDeNavegacao, MAX_LUGARES, montarRoteiro, trajetoAPe, trajetosPorCoordenadas,
+  avaliarOrdem, criarClienteGoogle, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, trajetoAPe, trajetosPorCoordenadas,
 } from './src/index.js';
 import { buscarNoOsm, lerLinkDoMaps, resultadoDoLink } from './busca.js';
 import { clienteDeExemplo, roteirosDeExemplo } from './exemplo.js';
@@ -18,14 +18,29 @@ const PRIORIDADES = [
 const MINUTOS_A_PE = 15;
 const CHAVE = 'roteiros';
 const CHAVE_ANTIGA = 'roteiro-exemplo';
+const MAX_NA_VIAGEM = 30;
+const MAX_DIAS = 7;
+const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const TODOS_OS_DIAS = [0, 1, 2, 3, 4, 5, 6];
 const CHAVE_GOOGLE = 'chave-google';
-const HORARIO_SUPOSTO = [{ abre: '09:00', fecha: '18:00' }];
+const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:00', fecha: '18:00' }] };
 
 const novoRoteiro = (dados) => ({
   id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, nome: 'Novo roteiro',
-  partida: null, escolhidos: [], data: proximoPasseio(), saida: '09:00', volta: '22:00',
-  andar: true, prioridade: 1, ordem: null, modos: {}, passo: 0, ...dados,
+  partida: null, chegada: null, escolhidos: [], dias: [{ data: proximoPasseio(), saida: '09:00', volta: '22:00' }], dia: 0,
+  maxPorDia: 4, andar: true, prioridade: 1, plano: null, modos: {}, passo: 0, ...dados,
 });
+/** Converte roteiros guardados pela versão de um dia só. */
+function atualizarFormato({ data, saida, volta, ordem, ...antigo }) {
+  if (antigo.dias) return novoRoteiro(antigo);
+  return novoRoteiro({
+    ...antigo,
+    dias: [{ data: data ?? proximoPasseio(), saida: saida ?? '09:00', volta: volta ?? '22:00' }],
+    plano: ordem ? [ordem] : null,
+    escolhidos: antigo.escolhidos.map(({ horarios, ...l }) => (horarios ? { ...l, horario: { semana: TODOS_OS_DIAS, periodos: horarios } } : l)),
+  });
+}
+
 let roteiros = [];
 let estado = novoRoteiro(); // o roteiro aberto; sempre um item de roteiros
 let aba = 'lugares';
@@ -47,6 +62,11 @@ function proximoPasseio() {
   d.setDate(d.getDate() + 1);
   if (d.getDay() === 1) d.setDate(d.getDate() + 1);
   return dataLocal(d);
+}
+const diaDaSemana = (data) => new Date(`${data}T00:00:00Z`).getUTCDay();
+const rotulo = (data) => `${SEMANA[diaDaSemana(data)]} ${data.slice(8)}/${data.slice(5, 7)}`;
+function somarDias(data, n) {
+  return new Date(Date.parse(`${data}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 }
 function dataLocal(d) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
@@ -71,7 +91,7 @@ const lidosDoGoogle = new Map();
 const cliente = {
   detalhes(id) {
     if (clienteDeExemplo.tem(id)) return clienteDeExemplo.detalhes(id);
-    const guardado = roteiros.flatMap((r) => [r.partida, ...r.escolhidos]).find((l) => l?.placeId === id)?.dados;
+    const guardado = roteiros.flatMap((r) => [r.partida, r.chegada, ...r.escolhidos]).find((l) => l?.placeId === id)?.dados;
     if (guardado) return Promise.resolve(guardado);
     if (!google) return Promise.reject(new Error('Este roteiro tem lugares do Google. Ative a busca do Google Maps para abri-lo.'));
     if (!lidosDoGoogle.has(id)) {
@@ -90,7 +110,7 @@ const cliente = {
     const locais = await clienteDeExemplo.buscarLugares(texto);
     if (texto.trim().length < 3) return locais;
     try {
-      return [...locais, ...await buscarNoOsm(texto, lidos?.hotel)];
+      return [...locais, ...await buscarNoOsm(texto, lidos?.partida)];
     } catch (erro) {
       if (locais.length) return locais;
       throw new Error('Não consegui buscar nesta rede. Tente outra conexão ou cole o link do lugar no Google Maps.', { cause: erro });
@@ -117,7 +137,7 @@ async function atualizar() {
   lidos = null;
   try {
     if (estado.partida && estado.escolhidos.length) {
-      const leitura = await lerLugares({ cliente, data: estado.data, hotel: estado.partida, lugares: estado.escolhidos });
+      const leitura = await ler(estado);
       if (minha !== versao) return;
       lidos = leitura;
       calcular();
@@ -129,26 +149,86 @@ async function atualizar() {
   desenhar();
 }
 
+/** Lê os lugares em cada dia da viagem. */
+async function ler({ dias, partida, chegada, escolhidos }) {
+  const leituras = await Promise.all(dias.map(({ data }) => lerLugares({
+    cliente, data, hotel: partida,
+    lugares: escolhidos.map((l) => ({
+      placeId: l.placeId, duracao: l.duracao, prioridade: l.prioridade,
+      ...(l.horario && { horarios: l.horario.semana.includes(diaDaSemana(data)) ? l.horario.periodos : [] }),
+    })),
+  })));
+  const fim = chegada ? (await lerLugares({ cliente, data: dias[0].data, hotel: chegada, lugares: [] })).hotel : leituras[0].hotel;
+  const lugares = [];
+  const fora = [];
+  for (const l of escolhidos) {
+    const porDia = leituras.map((x) => x.candidatos.find((c) => c.id === l.placeId));
+    const base = porDia.find(Boolean);
+    const semana = await horarioDaSemana(l.placeId);
+    if (base) {
+      const dia = dias.some((d) => d.data === l.dia) ? l.dia : undefined;
+      lugares.push({ ...base, dia, semana, horariosPorDia: porDia.map((c) => c?.horarios ?? []) });
+    } else {
+      const f = leituras[0].foraDoRoteiro.find((x) => x.id === l.placeId);
+      const fechado = f.motivo === 'fechado nesse dia' && dias.length > 1;
+      fora.push({ ...f, semana, motivo: fechado ? 'fechado em todos os dias da viagem' : f.motivo });
+    }
+  }
+  return { partida: leituras[0].hotel, fim, lugares, fora, avisos: leituras.some((x) => x.avisos.length) };
+}
+
+/** Grade normal do lugar, de domingo a sábado, para preencher a edição de horário. */
+async function horarioDaSemana(id) {
+  const { regularOpeningHours } = await cliente.detalhes(id);
+  if (!regularOpeningHours) return null;
+  return TODOS_OS_DIAS.map((d) => horariosNoDia({ regularOpeningHours }, `2030-09-0${d + 1}`).horarios); // 01/09/2030 é domingo
+}
+
 function calcular() {
-  const { hotel, candidatos } = lidos;
-  if (!candidatos.length) return;
-  const base = { hotel, trajetos: trajeto, saida: estado.saida, voltaAte: estado.volta };
+  const { partida, fim, lugares } = lidos;
+  if (!lugares.length) return;
+  const varios = estado.dias.length > 1;
+  const dias = estado.dias.map((d) => ({ data: d.data, hotel: partida, destino: fim, saida: d.saida, voltaAte: d.volta }));
   rotas = [];
-  for (const [i, { nome, valorDaHora }] of PRIORIDADES.entries()) {
-    const r = montarRoteiro({ ...base, lugares: candidatos, valorDaHora });
-    const ordem = r.etapas.map((e) => e.id).join('>');
+  for (const [i, { valorDaHora }] of PRIORIDADES.entries()) {
+    const v = resumir(montarViagem({ dias, lugares, trajetos: trajeto, valorDaHora, ...(varios && { maxPorDia: estado.maxPorDia }) }));
+    const ordem = JSON.stringify(v.dias.map((r) => r?.etapas.map((e) => e.id)));
     const igual = rotas.find((x) => x.ordem === ordem);
     if (igual) igual.prioridades.push(i);
-    else rotas.push({ ...r, ordem, prioridades: [i] });
+    else rotas.push({ ...v, ordem, prioridades: [i] });
   }
-  atual = rotas.find((r) => r.prioridades.includes(estado.prioridade));
-  if (estado.ordem) {
-    const porId = new Map(candidatos.map((c) => [c.id, c]));
-    const ids = [...estado.ordem.filter((id) => porId.has(id)), ...candidatos.map((c) => c.id).filter((id) => !estado.ordem.includes(id))];
-    atual = avaliarOrdem({ ...base, lugares: ids.map((id) => porId.get(id)), valorDaHora: PRIORIDADES[estado.prioridade].valorDaHora });
-  }
-  estado.passo = Math.min(estado.passo, atual.etapas.length + 1);
+  atual = rotas.find((x) => x.prioridades.includes(estado.prioridade));
+  if (estado.plano) atual = avaliarPlano(dias);
+  estado.dia = Math.min(estado.dia, estado.dias.length - 1);
+  estado.passo = Math.min(estado.passo, (atual.dias[estado.dia]?.etapas.length ?? -1) + 1);
 }
+
+/** Calcula a divisão e a ordem escolhidas pelo usuário. */
+function avaliarPlano(dias) {
+  const porId = new Map(lidos.lugares.map((l) => [l.id, l]));
+  const plano = estado.plano.map((ids) => ids.filter((id) => porId.has(id)));
+  // Lugar novo entra no dia aberto com menos paradas.
+  for (const l of lidos.lugares) {
+    if (plano.flat().includes(l.id)) continue;
+    const abertos = plano.map((ids, d) => [ids.length, d]).filter(([, d]) => l.horariosPorDia[d].length && (!l.dia || l.dia === dias[d].data));
+    plano[abertos.sort((a, b) => a[0] - b[0])[0]?.[1] ?? 0].push(l.id);
+  }
+  estado.plano = plano;
+  const roteiros = dias.map((dia, d) => plano[d].length ? avaliarOrdem({
+    ...dia, trajetos: trajeto, valorDaHora: PRIORIDADES[estado.prioridade].valorDaHora,
+    lugares: plano[d].map((id) => ({ ...porId.get(id), horarios: porId.get(id).horariosPorDia[d] })),
+  }) : null);
+  return resumir({ dias: roteiros.map((r) => (r?.etapas.length ? r : null)), naoCouberam: roteiros.flatMap((r) => r?.naoCouberam ?? []), exato: true });
+}
+
+function resumir(viagem) {
+  const soma = (f) => viagem.dias.reduce((t, r) => t + (r ? f(r) : 0), 0);
+  return {
+    ...viagem, precoTotal: soma((r) => r.precoTotal), parado: soma((r) => r.deslocamentoMinutos + r.esperaMinutos),
+    lugares: soma((r) => r.etapas.length),
+  };
+}
+const roteiroDoDia = () => atual?.dias[estado.dia] ?? null;
 
 /** Aplica uma mudança que pode ser desfeita. */
 function mudar(mudanca) {
@@ -166,8 +246,8 @@ function abrirRoteiro(id) {
   resultados = [];
   atualizar();
 }
-/** Mexer em uma parada ou trecho congela a ordem que está na tela. */
-const ordemAtual = () => estado.ordem ?? atual.etapas.map((e) => e.id);
+/** Mexer em uma parada ou trecho congela os dias e a ordem que estão na tela. */
+const planoAtual = () => (estado.plano ?? atual.dias.map((r) => r?.etapas.map((e) => e.id) ?? [])).map((ids) => [...ids]);
 
 // ---------- desenho ----------
 function mostrarErro(texto) {
@@ -184,9 +264,9 @@ function desenhar() {
   $('roteiro').innerHTML = roteiros.map((r) => `<option value="${esc(r.id)}" ${r === estado ? 'selected' : ''}>${esc(r.nome)}</option>`).join('');
   $('apagar').disabled = roteiros.length < 2;
   $('nome').value = estado.nome;
-  $('data').value = estado.data;
-  $('saida').value = estado.saida;
-  $('volta').value = estado.volta;
+  $('maximo').value = estado.maxPorDia;
+  $('campo-maximo').hidden = estado.dias.length < 2;
+  $('mais-dia').disabled = estado.dias.length >= MAX_DIAS;
   $('andar').checked = estado.andar;
   desenharLugares();
   desenharRotas();
@@ -198,34 +278,52 @@ function desenhar() {
 /** Guarda no navegador. Do Google, só o identificador: nome e horário são lidos de novo. */
 function salvar() {
   const limpar = (l) => (l && ehDoGoogle(l.placeId) ? { ...l, nome: undefined } : l);
-  const paraGuardar = roteiros.map((r) => ({ ...r, partida: limpar(r.partida), escolhidos: r.escolhidos.map(limpar) }));
+  const paraGuardar = roteiros.map((r) => ({ ...r, partida: limpar(r.partida), chegada: limpar(r.chegada), escolhidos: r.escolhidos.map(limpar) }));
   try { localStorage.setItem(CHAVE, JSON.stringify({ roteiros: paraGuardar, ativo: estado.id })); } catch { /* sem armazenamento */ }
 }
 
+const escolherDia = (l, i) => (estado.dias.length < 2 ? '' : `<select data-dia="${i}" aria-label="Dia de ${esc(nomeDe(l))}">
+  <option value="">Melhor dia</option>${estado.dias.map((d) => `<option value="${d.data}" ${l.dia === d.data ? 'selected' : ''}>${rotulo(d.data)}</option>`).join('')}</select>`);
+const nomeDe = (l) => l.nome ?? [...(lidos?.lugares ?? []), ...(lidos?.fora ?? [])].find((x) => x.id === l.placeId)?.nome ?? 'Lugar do Google';
+const textoDoHorario = (hs) => (!hs.length ? 'fechado' : hs.map((h) => (h.abre === h.fecha ? '24 horas' : `${h.abre} às ${h.fecha}`)).join(' e '));
+
 function desenharLugares() {
-  $('partida').textContent = estado.partida ? `Saindo de ${estado.partida.nome ?? lidos?.hotel.nome ?? 'lugar do Google'}` : 'Escolha de onde você vai sair';
+  $('partida').textContent = estado.partida ? `Saindo de ${estado.partida.nome ?? lidos?.partida.nome ?? 'lugar do Google'}` : 'Escolha de onde você vai sair';
+  $('chegada').innerHTML = estado.chegada
+    ? `<span>Voltando para ${esc(estado.chegada.nome ?? lidos?.fim.nome ?? 'lugar do Google')}</span><button type="button" data-a="mesma-0">Voltar ao ponto de saída</button>`
+    : '<span class="s">Volta para o mesmo lugar no fim do dia. Para terminar em outro, busque abaixo e use Terminar aqui.</span>';
+  $('dias').innerHTML = estado.dias.map((d, i) => `<li class="linha"><div class="campos" style="flex:1 1 300px;margin:0">
+    <label>${rotulo(d.data).slice(0, 3)}<input id="data-${i}" data-campo="data" data-i="${i}" type="date" value="${d.data}"></label>
+    <label>Sair às<input id="saida-${i}" data-campo="saida" data-i="${i}" type="time" value="${d.saida}"></label>
+    <label>Voltar até<input id="volta-${i}" data-campo="volta" data-i="${i}" type="time" value="${d.volta}"></label></div>
+    ${estado.dias.length > 1 ? `<button type="button" data-a="tirardia-${i}" aria-label="Remover ${rotulo(d.data)}">Remover</button>` : ''}</li>`).join('');
   const ids = new Set(estado.escolhidos.map((l) => l.placeId));
-  const cheio = ids.size >= MAX_LUGARES;
+  const cheio = ids.size >= MAX_NA_VIAGEM;
   $('escolhidos').innerHTML = estado.escolhidos.map((l, i) => {
-    const lido = lidos?.candidatos.find((c) => c.id === l.placeId);
-    const fora = lidos?.foraDoRoteiro.find((f) => f.id === l.placeId);
+    const lido = lidos?.lugares.find((c) => c.id === l.placeId);
+    const fora = lidos?.fora.find((f) => f.id === l.placeId);
     const info = fora ? `Fora: ${fora.motivo}`
-      : lido ? lido.horarios.map((h) => (h.abre === h.fecha ? 'Aberto 24 horas' : `${h.abre} às ${h.fecha}`)).join(', ') : '';
-    const nome = l.nome ?? lido?.nome ?? fora?.nome ?? 'Lugar do Google';
-    const h = (l.horarios ?? lido?.horarios)?.[0] ?? { abre: '', fecha: '' };
+      : lido ? estado.dias.map((d, k) => `${estado.dias.length > 1 ? `${rotulo(d.data).slice(0, 3)} ` : ''}${textoDoHorario(lido.horariosPorDia[k])}`).join(' · ') : '';
+    const nome = nomeDe(l);
+    const semana = (lido ?? fora)?.semana;
+    const periodos = l.horario?.periodos ?? semana?.find((h) => h.length) ?? [];
+    const marcados = l.horario?.semana ?? TODOS_OS_DIAS.filter((d) => !semana || semana[d].length);
+    const hora = (campo, k, texto) => `<label>${texto}<input type="time" data-h="${campo}${k}" value="${esc(periodos[k]?.[campo] ?? '')}"></label>`;
     return `<li class="linha"><div><h3>${esc(nome)}</h3><span class="s">${esc(info)}${l.suposto ? '. Horário não informado: confirme abaixo' : ''}</span></div>
+      ${escolherDia(l, i)}
       <button type="button" data-a="fixo-${i}" aria-pressed="${l.prioridade > 1}">${l.prioridade > 1 ? 'Imperdível' : 'Marcar imperdível'}</button>
       <button type="button" data-a="tirar-${i}" aria-label="Remover ${esc(nome)}">Remover</button>
-      <details class="horas" data-id="${esc(l.placeId)}" ${abertos.has(l.placeId) ? 'open' : ''}><summary>Mudar horário</summary><div class="campos">
-        <label>Abre<input type="time" data-h="abre" data-i="${i}" value="${esc(h.abre)}"></label><label>Fecha<input type="time" data-h="fecha" data-i="${i}" value="${esc(h.fecha)}"></label>
-        ${l.horarios && !l.suposto ? `<button type="button" data-a="original-${i}">Voltar ao original</button>` : ''}</div></details></li>`;
+      <details class="horas" data-id="${esc(l.placeId)}" data-i="${i}" ${abertos.has(l.placeId) ? 'open' : ''}><summary>Mudar dias e horários</summary>
+        <fieldset class="semana"><legend>Abre em</legend>${SEMANA.map((d, k) => `<label><input type="checkbox" data-s="${k}" ${marcados.includes(k) ? 'checked' : ''}>${d}</label>`).join('')}</fieldset>
+        <div class="campos">${hora('abre', 0, 'Abre')}${hora('fecha', 0, 'Fecha')}${hora('abre', 1, 'Reabre (se fechar no meio)')}${hora('fecha', 1, 'Fecha de novo')}</div>
+        ${l.horario && !l.suposto ? `<button type="button" data-a="original-${i}">Voltar ao original</button>` : ''}</details></li>`;
   }).join('') || '<li class="linha s">Nenhum lugar ainda. Busque abaixo para adicionar.</li>';
   $('dica').textContent = google ? 'Busca do Google Maps. Também aceita o link de um lugar.'
     : 'Busca nos exemplos e no OpenStreetMap. Não achou? Encontre o lugar no Google Maps e cole aqui o endereço da página.';
-  const livres = resultados.map((r, i) => [r, i]).filter(([r]) => !ids.has(r.placeId) && r.placeId !== estado.partida?.placeId);
-  $('resultados').innerHTML = livres.map(([r, i]) => `<li class="linha"><div><h3>${esc(r.nome)}</h3><span class="s">${esc(r.endereco)}${r.semHorario ? '. Sem horário' : ''}</span></div>
-    ${r.hotel ? '' : `<button type="button" data-a="por-${i}" ${cheio ? 'disabled' : ''}>Adicionar</button>`}
-    <button type="button" data-a="sair-${i}">Partir daqui</button></li>`).join('');
+  const livres = resultados.map((x, i) => [x, i]).filter(([x]) => !ids.has(x.placeId));
+  $('resultados').innerHTML = livres.map(([x, i]) => `<li class="linha"><div><h3>${esc(x.nome)}</h3><span class="s">${esc(x.endereco)}${x.semHorario ? '. Sem horário' : ''}</span></div>
+    ${x.hotel ? '' : `<button type="button" data-a="por-${i}" ${cheio ? 'disabled' : ''}>Adicionar</button>`}
+    <button type="button" data-a="sair-${i}">Partir daqui</button><button type="button" data-a="terminar-${i}">Terminar aqui</button></li>`).join('');
   $('ver').textContent = ids.size ? `Ver rotas para ${ids.size} ${ids.size === 1 ? 'lugar' : 'lugares'}` : 'Ver rotas';
   $('ver').disabled = !ids.size || !estado.partida;
 }
@@ -233,24 +331,42 @@ function desenharLugares() {
 function desenharRotas() {
   const alvo = $('rotas');
   const desfazer = historico.length ? '<button type="button" data-a="desfazer">Desfazer</button>' : '';
+  const varios = estado.dias.length > 1;
   const fora = [
-    ...(lidos?.foraDoRoteiro ?? []),
-    ...(atual?.naoCouberam ?? []).map((id) => ({
-      nome: lidos.candidatos.find((c) => c.id === id).nome,
-      motivo: estado.ordem ? 'fechado na chegada ou passa do horário de volta nesta ordem' : 'não coube no dia',
-    })),
+    ...(lidos?.fora ?? []),
+    ...(atual?.naoCouberam ?? []).map((id) => {
+      const l = lidos.lugares.find((c) => c.id === id);
+      const fixo = l.dia && !l.horariosPorDia[estado.dias.findIndex((d) => d.data === l.dia)].length;
+      return {
+        nome: l.nome,
+        motivo: fixo ? `fechado em ${rotulo(l.dia)}, o dia que você escolheu`
+          : estado.plano ? 'fechado na chegada ou passa do horário de volta nesta ordem'
+            : varios ? 'não coube; aumente os lugares por dia, o horário ou os dias' : 'não coube no dia',
+      };
+    }),
   ];
   const listaFora = fora.length ? `<h2>Ficou de fora</h2><ul>${fora.map((f) => `<li class="linha"><div><h3>${esc(f.nome ?? 'Lugar')}</h3><span class="s">${esc(f.motivo)}</span></div></li>`).join('')}</ul>` : '';
-  if (!atual?.etapas.length) {
+  if (!atual?.lugares) {
     alvo.innerHTML = `<div class="topo"><h2>Nenhuma rota para mostrar</h2>${desfazer}</div>
       <p>${estado.escolhidos.length ? 'Tente outra data, saia mais cedo ou volte mais tarde.' : 'Adicione lugares para montar a rota.'}</p>${listaFora}`;
     return;
   }
-  const opcoes = rotas.map((r) => `<button type="button" data-a="rota-${r.prioridades[0]}" aria-pressed="${!estado.ordem && r === atual}">
-    <span>${esc(r.prioridades.length === 3 ? 'Melhor em tudo' : r.prioridades.map((i) => PRIORIDADES[i].nome).join(' e '))}</span>
-    <b>${reais(r.precoTotal)}</b><span class="s">Volta às ${r.voltaAoHotel}, ${tempo(r.deslocamentoMinutos + r.esperaMinutos)} em trajeto e espera</span></button>`).join('');
-  const minha = estado.ordem ? `<button type="button" aria-pressed="true"><span>Minha rota</span><b>${reais(atual.precoTotal)}</b>
-    <span class="s">Volta às ${atual.voltaAoHotel}, ${tempo(atual.deslocamentoMinutos + atual.esperaMinutos)} em trajeto e espera</span></button>` : '';
+  const resumo = (v) => `<b>${reais(v.precoTotal)}</b><span class="s">${varios ? `${v.dias.filter(Boolean).length} ${v.dias.filter(Boolean).length === 1 ? 'dia' : 'dias'}` : `Volta às ${v.dias[0].voltaAoHotel}`}, ${tempo(v.parado)} em trajeto e espera</span>`;
+  const opcoes = rotas.map((v) => `<button type="button" data-a="rota-${v.prioridades[0]}" aria-pressed="${!estado.plano && v === atual}">
+    <span>${esc(v.prioridades.length === 3 ? 'Melhor em tudo' : v.prioridades.map((i) => PRIORIDADES[i].nome).join(' e '))}</span>${resumo(v)}</button>`).join('');
+  const minha = estado.plano ? `<button type="button" aria-pressed="true"><span>Minha rota</span>${resumo(atual)}</button>` : '';
+  const abas = varios ? `<div class="dias" role="group" aria-label="Dias da viagem">${estado.dias.map((d, i) => {
+    const n = atual.dias[i]?.etapas.length ?? 0;
+    return `<button type="button" data-a="dia-${i}" aria-pressed="${i === estado.dia}">${rotulo(d.data)}<span class="s">${n ? `${n} ${n === 1 ? 'lugar' : 'lugares'}, ${reais(atual.dias[i].precoTotal)}` : 'Livre'}</span></button>`;
+  }).join('')}</div>` : '';
+  const cabecalho = `<div class="op">${opcoes}${minha}</div>${abas}
+    <div class="topo"><h2>${varios ? rotulo(estado.dias[estado.dia].data) : 'Paradas'}</h2>${estado.plano ? '<button type="button" data-a="otimizar">Otimizar de novo</button>' : ''}${desfazer}</div>`;
+  const doDia = roteiroDoDia();
+  const rodape = `${listaFora}${atual.exato ? '' : '<p class="s" style="margin-top:16px">Com mais de 12 lugares, a divisão em dias é aproximada e pode não ser a melhor possível.</p>'}${lidos.avisos && !exemplo ? '<p class="s" style="margin-top:16px">Há lugares com o horário da semana normal. Confirme se a data for feriado.</p>' : ''}`;
+  if (!doDia) {
+    alvo.innerHTML = `${cabecalho}<p>Dia livre: nenhum lugar ficou aqui. Para trazer um, escolha este dia no lugar, na aba Lugares.</p>${rodape}`;
+    return;
+  }
 
   const pontos = pontosDaRota();
   const trecho = (i, corrida) => {
@@ -261,28 +377,29 @@ function desenharRotas() {
       <div class="acoes">${botao('carro', 'Carro')}${botao('pe', 'A pé')}</div>
       <a href="${esc(linkMaps(para, pe))}" target="_blank" rel="noopener">Abrir no Google Maps</a>${pe ? '' : `<a href="${esc(linkUber(para))}" target="_blank" rel="noopener">Pedir Uber</a>`}</li>`;
   };
-  const ultimo = atual.etapas.length - 1;
-  const paradas = atual.etapas.map((e, i) => {
+  const ultimo = doDia.etapas.length - 1;
+  const paradas = doDia.etapas.map((e, i) => {
     const lugar = pontos[i + 1];
     const duracao = lugar.duracao;
     return `${trecho(i, e.corrida)}<li class="parada ${estado.passo === i + 1 ? 'atual' : ''}">
       <button type="button" class="nome" data-a="ir-${i + 1}"><span class="num">${i + 1}</span><span><h3>${esc(lugar.nome)}</h3>${e.entrada} às ${e.saida}${e.esperaMinutos ? `, espera ${tempo(e.esperaMinutos)} para abrir` : ''}</span></button>
       <div class="acoes"><button type="button" data-a="sobe-${i}" ${i === 0 ? 'disabled' : ''}>Antes</button><button type="button" data-a="desce-${i}" ${i === ultimo ? 'disabled' : ''}>Depois</button>
       <button type="button" data-a="menos-${i}" aria-label="Diminuir 15 minutos em ${esc(lugar.nome)}" ${duracao <= 15 ? 'disabled' : ''}>−</button><span>${tempo(duracao)}</span><button type="button" data-a="mais-${i}" aria-label="Aumentar 15 minutos em ${esc(lugar.nome)}">+</button>
-      <button type="button" data-a="fora-${i}" aria-label="Remover ${esc(lugar.nome)}">Remover</button></div></li>`;
+      <button type="button" data-a="fora-${i}" aria-label="Remover ${esc(lugar.nome)}">Remover</button>${escolherDia(estado.escolhidos.find((l) => l.placeId === lugar.id), estado.escolhidos.findIndex((l) => l.placeId === lugar.id))}</div></li>`;
   }).join('');
   const ponta = (passo, hora, texto) => `<li class="parada ${estado.passo === passo ? 'atual' : ''}"><button type="button" class="nome" data-a="ir-${passo}"><span class="num">${passo ? 'F' : 'I'}</span><span><h3>${esc(texto)}</h3>${hora}</span></button></li>`;
-  const semanais = lidos.candidatos.filter((c) => c.fonteDoHorario === 'semanal').length;
-  alvo.innerHTML = `<div class="op">${opcoes}${minha}</div>
-    <div class="topo"><h2>Paradas</h2>${estado.ordem ? '<button type="button" data-a="otimizar">Otimizar de novo</button>' : ''}${desfazer}</div>
-    <ol>${ponta(0, `Saída às ${atual.saidaDoHotel}`, lidos.hotel.nome)}${paradas}${trecho(ultimo + 1, atual.corridaDeVolta)}${ponta(ultimo + 2, `Chegada às ${atual.voltaAoHotel}`, lidos.hotel.nome)}</ol>
-    ${listaFora}${semanais && !exemplo ? '<p class="s" style="margin-top:16px">Há lugares com o horário da semana normal. Confirme se a data for feriado.</p>' : ''}`;
+  alvo.innerHTML = `${cabecalho}
+    <ol>${ponta(0, `Saída às ${doDia.saidaDoHotel}`, lidos.partida.nome)}${paradas}${trecho(ultimo + 1, doDia.corridaDeVolta)}${ponta(ultimo + 2, `Chegada às ${doDia.voltaAoHotel}`, lidos.fim.nome)}</ol>
+    ${rodape}`;
 }
 
 function pontosDaRota() {
-  const porId = new Map(lidos.candidatos.map((c) => [c.id, c]));
-  return [lidos.hotel, ...atual.etapas.map((e) => porId.get(e.id)), lidos.hotel];
+  const porId = new Map(lidos.lugares.map((c) => [c.id, c]));
+  return [lidos.partida, ...roteiroDoDia().etapas.map((e) => porId.get(e.id)), lidos.fim];
 }
+/** Pontos distintos para o mapa: a volta ao mesmo lugar não vira outro pino. */
+const semVoltaRepetida = (pontos) => (lidos.fim.id === lidos.partida.id ? pontos.slice(0, -1)
+  : [...pontos.slice(0, -1), { ...pontos.at(-1), rotulo: 'F' }]);
 
 function linkMaps(para, pe) {
   const url = new URL(linkDeNavegacao(para));
@@ -348,21 +465,22 @@ const chaveDoTracado = (de, para) => `${pontoDe(de)}>${pontoDe(para)}`;
 
 function desenharRuas() {
   if (!ruas) return;
-  $('tudo').disabled = !atual?.etapas.length;
-  if (!atual?.etapas.length) {
+  const doDia = roteiroDoDia();
+  $('tudo').disabled = !doDia;
+  if (!doDia) {
     $('tracar').disabled = true;
     ruas.limpar();
     return;
   }
   const pontos = pontosDaRota();
-  const corridas = [...atual.etapas.map((e) => e.corrida), atual.corridaDeVolta];
+  const corridas = [...doDia.etapas.map((e) => e.corrida), doDia.corridaDeVolta];
   const trechos = corridas.map((c, i) => {
     const pe = c.modo === 'pe';
     const linha = pe ? null : tracados.get(chaveDoTracado(pontos[i], pontos[i + 1]));
     return { caminho: linha ?? [pontos[i], pontos[i + 1]], pe, falta: !pe && !linha, feito: i < estado.passo, atual: i === estado.passo - 1 };
   });
   $('tracar').disabled = !trechos.some((t) => t.falta);
-  ruas.mostrar({ pontos: pontos.slice(0, -1), trechos, passo: estado.passo, aoTocar: irPara });
+  ruas.mostrar({ pontos: semVoltaRepetida(pontos), trechos, passo: estado.passo, aoTocar: irPara });
 }
 
 /** Busca o caminho pelas ruas. Só ao pedir, porque com o Google gasta uma consulta. */
@@ -409,22 +527,24 @@ function desenharEsquema() {
   const [w, h] = [svg.clientWidth, svg.clientHeight];
   if (!w || !h) return;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  const n = atual?.etapas.length ?? 0;
+  const doDia = roteiroDoDia();
+  const n = doDia?.etapas.length ?? 0;
   $('antes').disabled = !n || estado.passo === 0;
   $('depois').disabled = !n || estado.passo === n + 1;
   if (!n) {
     svg.innerHTML = '';
-    $('legenda').textContent = 'Escolha lugares para ver o percurso.';
+    $('legenda').textContent = atual?.lugares ? 'Dia livre' : 'Escolha lugares para ver o percurso.';
     return;
   }
   const pontos = pontosDaRota();
-  const pos = posicionar(pontos.slice(0, -1), w, h);
-  pos.push(pos[0]);
-  const corridas = [...atual.etapas.map((e) => e.corrida), atual.corridaDeVolta];
+  const unicos = semVoltaRepetida(pontos);
+  const pos = posicionar(unicos, w, h);
+  if (unicos.length < pontos.length) pos.push(pos[0]);
+  const corridas = [...doDia.etapas.map((e) => e.corrida), doDia.corridaDeVolta];
   const linhas = corridas.map((c, i) => `<line x1="${pos[i].x}" y1="${pos[i].y}" x2="${pos[i + 1].x}" y2="${pos[i + 1].y}" stroke="var(--sun)" stroke-linecap="round" stroke-width="${i === estado.passo - 1 ? 9 : 5}" opacity="${i < estado.passo ? 1 : 0.4}" ${c.modo === 'pe' ? 'stroke-dasharray="1 14"' : ''}/>`).join('');
-  const nos = pos.slice(0, -1).map((p, i) => `<g class="no" data-a="ir-${i}" role="button" tabindex="0" aria-label="${esc(pontos[i].nome)}">
+  const nos = pos.slice(0, unicos.length).map((p, i) => `<g class="no" data-a="ir-${i}" role="button" tabindex="0" aria-label="${esc(pontos[i].nome)}">
     <circle cx="${p.x}" cy="${p.y}" r="19" fill="${i ? '#fff' : 'var(--sun)'}"/>${i
-      ? `<text x="${p.x}" y="${p.y}" fill="#0d2038">${i}</text>`
+      ? `<text x="${p.x}" y="${p.y}" fill="#0d2038">${i > n ? 'F' : i}</text>`
       : `<path d="M${p.x - 9} ${p.y}l9-8 9 8M${p.x - 6} ${p.y - 1}v8h12v-8" fill="none" stroke="#0d2038" stroke-width="2.5" stroke-linejoin="round"/>`}</g>`).join('');
   const antes = $('aqui')?.style.transform;
   const destino = `translate(${pos[estado.passo].x}px,${pos[estado.passo].y}px)`;
@@ -433,9 +553,9 @@ function desenharEsquema() {
   $('aqui').style.transform = destino;
 
   const i = estado.passo;
-  const [nome, texto] = i === 0 ? [pontos[0].nome, `Saída às ${atual.saidaDoHotel}`]
-    : i === n + 1 ? [pontos[0].nome, `Chegada às ${atual.voltaAoHotel}`]
-      : [pontos[i].nome, `Parada ${i} de ${n}, ${atual.etapas[i - 1].entrada} às ${atual.etapas[i - 1].saida}`];
+  const [nome, texto] = i === 0 ? [pontos[0].nome, `Saída às ${doDia.saidaDoHotel}`]
+    : i === n + 1 ? [pontos[n + 1].nome, `Chegada às ${doDia.voltaAoHotel}`]
+      : [pontos[i].nome, `Parada ${i} de ${n}, ${doDia.etapas[i - 1].entrada} às ${doDia.etapas[i - 1].saida}`];
   $('legenda').innerHTML = `<b>${esc(nome)}</b>${esc(texto)}`;
 }
 
@@ -452,16 +572,18 @@ function trocar(lista, i, j) {
   return nova;
 }
 
-/** Ordem com os lugares visíveis trocados; os pulados continuam no fim. */
+/** Troca a posição de duas paradas do dia aberto; as puladas continuam no fim. */
 function moverParada(i, j) {
-  const visiveis = trocar(atual.etapas.map((e) => e.id), i, j);
-  return [...visiveis, ...ordemAtual().filter((id) => !visiveis.includes(id))];
+  const plano = planoAtual();
+  const visiveis = trocar(roteiroDoDia().etapas.map((e) => e.id), i, j);
+  plano[estado.dia] = [...visiveis, ...plano[estado.dia].filter((id) => !visiveis.includes(id))];
+  return plano;
 }
 
 const editar = (id, dados) => estado.escolhidos.map((l) => (l.placeId === id ? { ...l, ...dados } : l));
 const mudarDuracao = (i, delta) => {
-  const { id } = atual.etapas[i];
-  const duracao = Math.max(15, lidos.candidatos.find((c) => c.id === id).duracao + delta);
+  const { id } = roteiroDoDia().etapas[i];
+  const duracao = Math.max(15, lidos.lugares.find((c) => c.id === id).duracao + delta);
   mudar({ escolhidos: editar(id, { duracao }) });
 };
 
@@ -470,26 +592,30 @@ const acoes = {
   tirar: (i) => mudar({ escolhidos: estado.escolhidos.filter((_, j) => j !== i) }),
   por: (i) => {
     const { placeId, nome, dados, semHorario } = resultados[i];
-    mudar({ escolhidos: [...estado.escolhidos, { placeId, nome, dados, ...(semHorario && { horarios: HORARIO_SUPOSTO, suposto: true }) }] });
+    mudar({ escolhidos: [...estado.escolhidos, { placeId, nome, dados, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }] });
   },
-  sair: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ partida: { placeId, nome, dados }, ordem: null, modos: {} }); },
+  sair: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} }); },
+  terminar: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ chegada: { placeId, nome, dados }, plano: null }); },
+  mesma: () => mudar({ chegada: null, plano: null }),
+  tirardia: (i) => mudar({ dias: estado.dias.filter((_, j) => j !== i), dia: 0, plano: null, passo: 0 }),
+  dia: (i) => { estado.dia = i; estado.passo = 0; desenhar(); },
   original: (i) => {
     const l = estado.escolhidos[i];
     const semHorario = l.dados && !l.dados.regularOpeningHours;
-    mudar({ escolhidos: editar(l.placeId, semHorario ? { horarios: HORARIO_SUPOSTO, suposto: true } : { horarios: undefined }) });
+    mudar({ escolhidos: editar(l.placeId, semHorario ? { horario: HORARIO_SUPOSTO, suposto: true } : { horario: undefined }) });
   },
-  rota: (i) => mudar({ prioridade: i, ordem: null, passo: 0 }),
+  rota: (i) => mudar({ prioridade: i, plano: null, passo: 0 }),
   ir: irPara,
-  sobe: (i) => mudar({ ordem: moverParada(i, i - 1), passo: i }),
-  desce: (i) => mudar({ ordem: moverParada(i, i + 1), passo: i + 2 }),
+  sobe: (i) => mudar({ plano: moverParada(i, i - 1), passo: i }),
+  desce: (i) => mudar({ plano: moverParada(i, i + 1), passo: i + 2 }),
   menos: (i) => mudarDuracao(i, -15),
   mais: (i) => mudarDuracao(i, 15),
-  fora: (i) => { const { id } = atual.etapas[i]; mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== id) }); },
-  otimizar: () => mudar({ ordem: null, modos: {} }),
+  fora: (i) => { const { id } = roteiroDoDia().etapas[i]; mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== id) }); },
+  otimizar: () => mudar({ plano: null, modos: {} }),
   desfazer: () => { const antes = JSON.parse(historico.pop()); roteiros = antes.roteiros; abrirRoteiro(antes.ativo); },
   modo: (i, modo) => {
     const pontos = pontosDaRota();
-    mudar({ ordem: ordemAtual(), modos: { ...estado.modos, [chaveDoTrecho(pontos[i], pontos[i + 1])]: modo }, passo: i + 1 });
+    mudar({ plano: planoAtual(), modos: { ...estado.modos, [chaveDoTrecho(pontos[i], pontos[i + 1])]: modo }, passo: i + 1 });
   },
 };
 
@@ -517,13 +643,40 @@ const abrir = (nome) => { aba = nome; desenhar(); };
 $('aba-lugares').onclick = () => abrir('lugares');
 $('aba-rotas').onclick = () => abrir('rotas');
 $('ver').onclick = () => { abrir('rotas'); $('aba-rotas').scrollIntoView({ block: 'nearest' }); };
-for (const id of ['data', 'saida', 'volta']) {
-  $(id).onchange = (e) => (e.target.value ? mudar({ [id]: e.target.value }) : desenhar());
-}
+$('dias').addEventListener('change', (e) => {
+  const { campo, i } = e.target.dataset;
+  const { value } = e.target;
+  const antes = estado.dias[i].data;
+  if (!value) return desenhar();
+  if (campo === 'data' && estado.dias.some((d, j) => d.data === value && j !== Number(i))) {
+    mostrarErro('Esse dia já está na viagem.');
+    return desenhar();
+  }
+  const dias = estado.dias.map((d, j) => (j === Number(i) ? { ...d, [campo]: value } : d));
+  if (campo !== 'data') return mudar({ dias });
+  dias.sort((a, b) => a.data.localeCompare(b.data));
+  return mudar({ dias, plano: null, dia: 0, escolhidos: estado.escolhidos.map((l) => (l.dia === antes ? { ...l, dia: value } : l)) });
+});
+$('mais-dia').onclick = () => {
+  const ultimo = estado.dias.at(-1);
+  mudar({ dias: [...estado.dias, { ...ultimo, data: somarDias(ultimo.data, 1) }], plano: null });
+};
+$('maximo').onchange = (e) => mudar({ maxPorDia: Math.min(12, Math.max(1, Math.round(Number(e.target.value)) || 4)), plano: null });
+document.addEventListener('change', (e) => {
+  if (!e.target.matches('[data-dia]')) return;
+  const { placeId } = estado.escolhidos[e.target.dataset.dia];
+  const dia = e.target.value || undefined;
+  let { plano } = estado;
+  if (plano && dia) {
+    plano = plano.map((ids) => ids.filter((id) => id !== placeId));
+    plano[estado.dias.findIndex((d) => d.data === dia)].push(placeId);
+  }
+  mudar({ escolhidos: editar(placeId, { dia }), plano });
+});
 $('nome').onchange = (e) => mudar({ nome: e.target.value.trim() || 'Sem nome' });
 $('roteiro').onchange = (e) => abrirRoteiro(e.target.value);
 const incluir = (roteiro) => { guardarHistorico(); roteiros.push(roteiro); aba = 'lugares'; abrirRoteiro(roteiro.id); };
-$('novo').onclick = () => incluir(novoRoteiro({ nome: `Roteiro ${roteiros.length + 1}`, partida: estado.partida, data: estado.data }));
+$('novo').onclick = () => incluir(novoRoteiro({ nome: `Roteiro ${roteiros.length + 1}`, partida: estado.partida, chegada: estado.chegada, dias: estado.dias.map((d) => ({ ...d })) }));
 $('duplicar').onclick = () => incluir(novoRoteiro({ ...JSON.parse(JSON.stringify(estado)), id: novoRoteiro().id, nome: `${estado.nome} (cópia)` }));
 $('apagar').onclick = () => {
   guardarHistorico();
@@ -535,10 +688,14 @@ $('escolhidos').addEventListener('toggle', (e) => {
   if (e.target.open) abertos.add(e.target.dataset.id); else abertos.delete(e.target.dataset.id);
 }, true);
 $('escolhidos').addEventListener('change', (e) => {
-  const campos = e.target.closest('.campos');
-  const [abre, fecha] = ['abre', 'fecha'].map((c) => campos.querySelector(`[data-h=${c}]`).value);
-  if (!abre || !fecha) return;
-  mudar({ escolhidos: editar(estado.escolhidos[e.target.dataset.i].placeId, { horarios: [{ abre, fecha }], suposto: false }) });
+  const editor = e.target.closest('.horas');
+  if (!editor) return;
+  const periodos = [0, 1].map((k) => Object.fromEntries(['abre', 'fecha'].map((c) => [c, editor.querySelector(`[data-h=${c}${k}]`).value])));
+  const meio = periodos.filter((p) => Boolean(p.abre) !== Boolean(p.fecha));
+  if (meio.length || !periodos[0].abre) return; // espera preencher o par
+  const semana = [...editor.querySelectorAll('[data-s]:checked')].map((x) => Number(x.dataset.s));
+  const { placeId } = estado.escolhidos[editor.dataset.i];
+  mudar({ escolhidos: editar(placeId, { horario: { semana, periodos: periodos.filter((p) => p.abre) }, suposto: false }) });
 });
 $('form-chave').onsubmit = async (e) => {
   e.preventDefault();
@@ -613,18 +770,31 @@ async function iniciar(salvo) {
     : 'Exemplos do Recife com horários aproximados. Demais lugares: © colaboradores do OpenStreetMap. Preços e tempos são estimativas. O mapa é esquemático.';
 
   salvo ??= lerGuardado(CHAVE);
+  const hoje = dataLocal(new Date());
+  const doExemplo = roteirosDeExemplo.map(({ fimDeSemana, ...r }) => {
+    if (!fimDeSemana) return novoRoteiro(r);
+    const sabado = somarDias(hoje, (6 - diaDaSemana(hoje)) || 7);
+    return novoRoteiro({ ...r, dias: [0, 1].map((n) => ({ data: somarDias(sabado, n), saida: '09:00', volta: '20:00' })) });
+  });
   if (salvo?.roteiros?.length) {
-    roteiros = salvo.roteiros.map((r) => novoRoteiro(r));
+    roteiros = salvo.roteiros.map(atualizarFormato);
+    // Quem já usava a versão de um dia recebe o exemplo de viagem.
+    if (salvo.roteiros.every((r) => !r.dias)) roteiros.push(doExemplo.find((r) => r.dias.length > 1));
   } else {
-    roteiros = roteirosDeExemplo.map((r) => novoRoteiro(r));
+    roteiros = doExemplo;
     const antigo = lerGuardado(CHAVE_ANTIGA); // versão com um roteiro só
-    if (antigo?.escolhidos) roteiros[0] = novoRoteiro({ ...antigo, nome: roteiros[0].nome });
+    if (antigo?.escolhidos) roteiros[0] = atualizarFormato({ ...antigo, nome: roteiros[0].nome });
     aba = 'rotas';
   }
-  // Um passeio guardado em data que já passou volta para a próxima data.
-  const hoje = dataLocal(new Date());
-  for (const r of roteiros) if (r.data < hoje) r.data = proximoPasseio();
-  estado = roteiros.find((r) => r.id === salvo?.ativo) ?? roteiros[0];
+  // Datas que já passaram andam em semanas inteiras, para manter os dias da semana.
+  for (const x of roteiros) {
+    if (x.dias.length === 1 && x.dias[0].data < hoje) x.dias[0].data = proximoPasseio();
+    while (x.dias[0].data < hoje) {
+      x.dias = x.dias.map((d) => ({ ...d, data: somarDias(d.data, 7) }));
+      x.escolhidos = x.escolhidos.map((l) => (l.dia ? { ...l, dia: somarDias(l.dia, 7) } : l));
+    }
+  }
+  estado = roteiros.find((x) => x.id === salvo?.ativo) ?? roteiros[0];
   aba = salvo?.aba ?? aba;
   if (exemplo) resultados = await clienteDeExemplo.buscarLugares('');
   new ResizeObserver(desenharEsquema).observe($('mapa'));

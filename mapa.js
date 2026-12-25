@@ -15,10 +15,10 @@ function carregar(tag, atributos) {
   });
 }
 
-function bolinha(i, atual) {
+function bolinha(i, atual, rotulo) {
   const el = document.createElement('div');
   el.className = `pino${i ? '' : ' casa'}${atual ? ' atual' : ''}`;
-  el.textContent = i || 'I';
+  el.textContent = rotulo ?? (i || 'I');
   return el;
 }
 
@@ -70,7 +70,7 @@ export async function mapaLivre(alvo) {
       }
       pontos.forEach((p, i) => {
         L.marker(p, {
-          icon: L.divIcon({ html: bolinha(i, i === passo % pontos.length), className: '', iconSize: [36, 36] }),
+          icon: L.divIcon({ html: bolinha(i, i === passo % pontos.length, p.rotulo), className: '', iconSize: [36, 36] }),
           title: p.nome, alt: p.nome, zIndexOffset: i === passo % pontos.length ? 1000 : 0,
         }).on('click', () => aoTocar(i)).addTo(camada);
       });
@@ -130,7 +130,7 @@ export async function mapaGoogle(alvo, chave) {
       pontos.forEach((p, i) => {
         const atual = i === passo % pontos.length;
         const pino = new AdvancedMarkerElement({
-          map: mapa, position: { lat: p.lat, lng: p.lng }, title: p.nome, content: bolinha(i, atual),
+          map: mapa, position: { lat: p.lat, lng: p.lng }, title: p.nome, content: bolinha(i, atual, p.rotulo),
           gmpClickable: true, zIndex: atual ? 10 : 1,
         });
         pino.addEventListener('gmp-click', () => aoTocar(i));
