@@ -51,7 +51,11 @@ export async function mapaLivre(alvo) {
   const camada = L.layerGroup().addTo(mapa);
   let ultimo = [];
   const ver = (caminho) => mapa.fitBounds(L.latLngBounds(caminho), { padding: [48, 48], maxZoom: 17, animate: !semMovimento });
-  new ResizeObserver(() => mapa.invalidateSize()).observe(alvo);
+  let enquadrado = [];
+  new ResizeObserver(() => {
+    mapa.invalidateSize();
+    if (enquadrado.length) ver(enquadrado);
+  }).observe(alvo);
   return {
     mostrar({ pontos, trechos, passo, aoTocar }) {
       camada.clearLayers();
@@ -71,10 +75,11 @@ export async function mapaLivre(alvo) {
         }).on('click', () => aoTocar(i)).addTo(camada);
       });
       ultimo = trechos.flatMap((t) => t.caminho);
-      ver(enquadrar(pontos, trechos, passo));
+      enquadrado = enquadrar(pontos, trechos, passo);
+      ver(enquadrado);
     },
-    limpar() { camada.clearLayers(); ultimo = []; },
-    verTudo() { if (ultimo.length) ver(ultimo); },
+    limpar() { camada.clearLayers(); ultimo = []; enquadrado = []; },
+    verTudo() { enquadrado = ultimo; if (ultimo.length) ver(ultimo); },
   };
 }
 
