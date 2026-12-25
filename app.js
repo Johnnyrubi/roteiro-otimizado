@@ -1,7 +1,8 @@
 import {
-  avaliarOrdem, lerLugares, linkDeNavegacao, MAX_LUGARES, montarRoteiro, trajetoAPe, trajetosPorCoordenadas,
+  avaliarOrdem, criarClienteGoogle, lerLugares, linkDeNavegacao, MAX_LUGARES, montarRoteiro, trajetoAPe, trajetosPorCoordenadas,
 } from './src/index.js';
-import { clienteDeExemplo, inicioDeExemplo } from './exemplo.js';
+import { buscarNoOsm, lerLinkDoMaps, resultadoDoLink } from './busca.js';
+import { clienteDeExemplo, roteirosDeExemplo } from './exemplo.js';
 import { decodificarLinha, mapaGoogle, mapaLivre, tracarLivre } from './mapa.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,14 +16,22 @@ const PRIORIDADES = [
   { nome: 'Mais rápida', valorDaHora: 120 },
 ];
 const MINUTOS_A_PE = 15;
-const CHAVE = 'roteiro-exemplo';
+const CHAVE = 'roteiros';
+const CHAVE_ANTIGA = 'roteiro-exemplo';
+const CHAVE_GOOGLE = 'chave-google';
+const HORARIO_SUPOSTO = [{ abre: '09:00', fecha: '18:00' }];
 
-let estado = {
-  aba: 'lugares', partida: null, escolhidos: [], data: proximoPasseio(), saida: '09:00', volta: '22:00',
-  andar: true, prioridade: 1, ordem: null, modos: {}, passo: 0,
-};
-let cliente = clienteDeExemplo;
-let exemplo = true;
+const novoRoteiro = (dados) => ({
+  id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, nome: 'Novo roteiro',
+  partida: null, escolhidos: [], data: proximoPasseio(), saida: '09:00', volta: '22:00',
+  andar: true, prioridade: 1, ordem: null, modos: {}, passo: 0, ...dados,
+});
+let roteiros = [];
+let estado = novoRoteiro(); // o roteiro aberto; sempre um item de roteiros
+let aba = 'lugares';
+let google = null; // cliente do Google, pelo servidor ou pela chave do navegador
+let exemplo = true; // sem Google: exemplos, OpenStreetMap e links
+const abertos = new Set(); // lugares com o horário aberto para edição
 let resultados = [];
 let historico = [];
 let lidos = null; // lugares com posição e horário na data
@@ -50,21 +59,44 @@ async function pedir(caminho) {
   return dados;
 }
 
-/** Cliente que consulta o servidor. Cada lugar é lido uma vez por visita à página. */
-function clienteDoServidor() {
-  const cache = new Map();
-  return {
-    buscarLugares: (texto) => pedir(`./api/buscar?${new URLSearchParams({ q: texto })}`),
-    detalhes(id) {
-      if (!cache.has(id)) {
-        const p = pedir(`./api/detalhes?${new URLSearchParams({ id })}`);
-        p.catch(() => cache.delete(id));
-        cache.set(id, p);
-      }
-      return cache.get(id);
-    },
-  };
-}
+const clienteDoServidor = () => ({
+  buscarLugares: (texto) => pedir(`./api/buscar?${new URLSearchParams({ q: texto })}`),
+  detalhes: (id) => pedir(`./api/detalhes?${new URLSearchParams({ id })}`),
+  tracado: (pontos) => pedir(`./api/tracado?${new URLSearchParams({ pontos: pontos.map(pontoDe).join(';') })}`),
+});
+
+const ehDoGoogle = (id) => !clienteDeExemplo.tem(id) && !/^(osm|link)-/.test(id);
+const lidosDoGoogle = new Map();
+/** Junta as fontes. Cada lugar do Google é lido uma vez por visita à página. */
+const cliente = {
+  detalhes(id) {
+    if (clienteDeExemplo.tem(id)) return clienteDeExemplo.detalhes(id);
+    const guardado = roteiros.flatMap((r) => [r.partida, ...r.escolhidos]).find((l) => l?.placeId === id)?.dados;
+    if (guardado) return Promise.resolve(guardado);
+    if (!google) return Promise.reject(new Error('Este roteiro tem lugares do Google. Ative a busca do Google Maps para abri-lo.'));
+    if (!lidosDoGoogle.has(id)) {
+      const p = google.detalhes(id);
+      p.catch(() => lidosDoGoogle.delete(id));
+      lidosDoGoogle.set(id, p);
+    }
+    return lidosDoGoogle.get(id);
+  },
+  async buscarLugares(texto) {
+    const link = lerLinkDoMaps(texto);
+    if (link?.curto) throw new Error('Esse link é curto e não traz o lugar. Abra-o e copie o endereço completo da barra do navegador.');
+    if (link?.incompleto) throw new Error('Esse link não mostra um lugar. No Google Maps, clique no lugar e copie o endereço da barra do navegador.');
+    if (link) return [resultadoDoLink(link)];
+    if (google) return texto.trim() ? google.buscarLugares(texto) : [];
+    const locais = await clienteDeExemplo.buscarLugares(texto);
+    if (texto.trim().length < 3) return locais;
+    try {
+      return [...locais, ...await buscarNoOsm(texto, lidos?.hotel)];
+    } catch (erro) {
+      if (locais.length) return locais;
+      throw new Error('Não consegui buscar nesta rede. Tente outra conexão ou cole o link do lugar no Google Maps.', { cause: erro });
+    }
+  },
+};
 
 // ---------- cálculo ----------
 const chaveDoTrecho = (de, para) => `${de.id}>${para.id}`;
@@ -120,9 +152,18 @@ function calcular() {
 
 /** Aplica uma mudança que pode ser desfeita. */
 function mudar(mudanca) {
-  historico.push(JSON.stringify(estado));
-  if (historico.length > 30) historico.shift();
+  guardarHistorico();
   Object.assign(estado, mudanca);
+  atualizar();
+}
+function guardarHistorico() {
+  historico.push(JSON.stringify({ roteiros, ativo: estado.id }));
+  if (historico.length > 30) historico.shift();
+}
+/** Troca o roteiro aberto. */
+function abrirRoteiro(id) {
+  estado = roteiros.find((r) => r.id === id) ?? roteiros[0];
+  resultados = [];
   atualizar();
 }
 /** Mexer em uma parada ou trecho congela a ordem que está na tela. */
@@ -136,10 +177,13 @@ function mostrarErro(texto) {
 
 function desenhar() {
   const foco = document.activeElement?.dataset?.a;
-  for (const aba of ['lugares', 'rotas']) {
-    $(aba).hidden = estado.aba !== aba;
-    $(`aba-${aba}`).setAttribute('aria-selected', estado.aba === aba);
+  for (const nome of ['lugares', 'rotas']) {
+    $(nome).hidden = aba !== nome;
+    $(`aba-${nome}`).setAttribute('aria-selected', aba === nome);
   }
+  $('roteiro').innerHTML = roteiros.map((r) => `<option value="${esc(r.id)}" ${r === estado ? 'selected' : ''}>${esc(r.nome)}</option>`).join('');
+  $('apagar').disabled = roteiros.length < 2;
+  $('nome').value = estado.nome;
   $('data').value = estado.data;
   $('saida').value = estado.saida;
   $('volta').value = estado.volta;
@@ -148,11 +192,18 @@ function desenhar() {
   desenharRotas();
   desenharMapa();
   if (foco) document.querySelector(`[data-a="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
-  if (exemplo) try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch { /* sem armazenamento */ }
+  salvar();
+}
+
+/** Guarda no navegador. Do Google, só o identificador: nome e horário são lidos de novo. */
+function salvar() {
+  const limpar = (l) => (l && ehDoGoogle(l.placeId) ? { ...l, nome: undefined } : l);
+  const paraGuardar = roteiros.map((r) => ({ ...r, partida: limpar(r.partida), escolhidos: r.escolhidos.map(limpar) }));
+  try { localStorage.setItem(CHAVE, JSON.stringify({ roteiros: paraGuardar, ativo: estado.id })); } catch { /* sem armazenamento */ }
 }
 
 function desenharLugares() {
-  $('partida').textContent = estado.partida ? `Saindo de ${estado.partida.nome}` : 'Escolha de onde você vai sair';
+  $('partida').textContent = estado.partida ? `Saindo de ${estado.partida.nome ?? lidos?.hotel.nome ?? 'lugar do Google'}` : 'Escolha de onde você vai sair';
   const ids = new Set(estado.escolhidos.map((l) => l.placeId));
   const cheio = ids.size >= MAX_LUGARES;
   $('escolhidos').innerHTML = estado.escolhidos.map((l, i) => {
@@ -160,12 +211,19 @@ function desenharLugares() {
     const fora = lidos?.foraDoRoteiro.find((f) => f.id === l.placeId);
     const info = fora ? `Fora: ${fora.motivo}`
       : lido ? lido.horarios.map((h) => (h.abre === h.fecha ? 'Aberto 24 horas' : `${h.abre} às ${h.fecha}`)).join(', ') : '';
-    return `<li class="linha"><div><h3>${esc(l.nome)}</h3><span class="s">${esc(info)}</span></div>
+    const nome = l.nome ?? lido?.nome ?? fora?.nome ?? 'Lugar do Google';
+    const h = (l.horarios ?? lido?.horarios)?.[0] ?? { abre: '', fecha: '' };
+    return `<li class="linha"><div><h3>${esc(nome)}</h3><span class="s">${esc(info)}${l.suposto ? '. Horário não informado: confirme abaixo' : ''}</span></div>
       <button type="button" data-a="fixo-${i}" aria-pressed="${l.prioridade > 1}">${l.prioridade > 1 ? 'Imperdível' : 'Marcar imperdível'}</button>
-      <button type="button" data-a="tirar-${i}" aria-label="Remover ${esc(l.nome)}">Remover</button></li>`;
+      <button type="button" data-a="tirar-${i}" aria-label="Remover ${esc(nome)}">Remover</button>
+      <details class="horas" data-id="${esc(l.placeId)}" ${abertos.has(l.placeId) ? 'open' : ''}><summary>Mudar horário</summary><div class="campos">
+        <label>Abre<input type="time" data-h="abre" data-i="${i}" value="${esc(h.abre)}"></label><label>Fecha<input type="time" data-h="fecha" data-i="${i}" value="${esc(h.fecha)}"></label>
+        ${l.horarios && !l.suposto ? `<button type="button" data-a="original-${i}">Voltar ao original</button>` : ''}</div></details></li>`;
   }).join('') || '<li class="linha s">Nenhum lugar ainda. Busque abaixo para adicionar.</li>';
+  $('dica').textContent = google ? 'Busca do Google Maps. Também aceita o link de um lugar.'
+    : 'Busca nos exemplos e no OpenStreetMap. Não achou? Encontre o lugar no Google Maps e cole aqui o endereço da página.';
   const livres = resultados.map((r, i) => [r, i]).filter(([r]) => !ids.has(r.placeId) && r.placeId !== estado.partida?.placeId);
-  $('resultados').innerHTML = livres.map(([r, i]) => `<li class="linha"><div><h3>${esc(r.nome)}</h3><span class="s">${esc(r.endereco)}</span></div>
+  $('resultados').innerHTML = livres.map(([r, i]) => `<li class="linha"><div><h3>${esc(r.nome)}</h3><span class="s">${esc(r.endereco)}${r.semHorario ? '. Sem horário' : ''}</span></div>
     ${r.hotel ? '' : `<button type="button" data-a="por-${i}" ${cheio ? 'disabled' : ''}>Adicionar</button>`}
     <button type="button" data-a="sair-${i}">Partir daqui</button></li>`).join('');
   $('ver').textContent = ids.size ? `Ver rotas para ${ids.size} ${ids.size === 1 ? 'lugar' : 'lugares'}` : 'Ver rotas';
@@ -228,7 +286,7 @@ function pontosDaRota() {
 
 function linkMaps(para, pe) {
   const url = new URL(linkDeNavegacao(para));
-  if (exemplo) {
+  if (!ehDoGoogle(para.id)) {
     url.searchParams.delete('destination_place_id');
     url.searchParams.set('destination', `${para.lat},${para.lng}`);
   }
@@ -315,7 +373,7 @@ async function tracar() {
   try {
     let linhas;
     if (exemplo) linhas = await tracarLivre(pontos);
-    else linhas = (await pedir(`./api/tracado?${new URLSearchParams({ pontos: pontos.map(pontoDe).join(';') })}`)).map(decodificarLinha);
+    else linhas = (await google.tracado(pontos)).map(decodificarLinha);
     linhas.forEach((l, i) => { if (l.length > 1) tracados.set(chaveDoTracado(pontos[i], pontos[i + 1]), l); });
   } catch (erro) {
     mostrarErro(erro.message);
@@ -332,7 +390,7 @@ async function abrirRuas(chaveDoMapa) {
     document.querySelector('.mapa').classList.remove('com-ruas');
     $('ferramentas').hidden = true;
   };
-  addEventListener('mapa-recusado', () => { esconder(); mostrarErro('O Google recusou a chave do mapa. Confira GOOGLE_MAPS_BROWSER_KEY.'); });
+  addEventListener('mapa-recusado', () => { esconder(); mostrarErro('O Google recusou a chave do mapa. Confira se a Maps JavaScript API está ativa e se a chave aceita este endereço.'); });
   try {
     ruas = await (exemplo ? mapaLivre($('ruas')) : mapaGoogle($('ruas'), chaveDoMapa));
     document.querySelector('.mapa').classList.add('com-ruas');
@@ -385,7 +443,7 @@ function desenharEsquema() {
 function irPara(passo) {
   estado.passo = passo;
   desenhar();
-  if (estado.aba === 'rotas') document.querySelector('.parada.atual')?.scrollIntoView({ block: 'nearest' });
+  if (aba === 'rotas') document.querySelector('.parada.atual')?.scrollIntoView({ block: 'nearest' });
 }
 
 function trocar(lista, i, j) {
@@ -410,8 +468,16 @@ const mudarDuracao = (i, delta) => {
 const acoes = {
   fixo: (i) => { const l = estado.escolhidos[i]; mudar({ escolhidos: editar(l.placeId, { prioridade: l.prioridade > 1 ? 1 : 10 }) }); },
   tirar: (i) => mudar({ escolhidos: estado.escolhidos.filter((_, j) => j !== i) }),
-  por: (i) => { const { placeId, nome } = resultados[i]; mudar({ escolhidos: [...estado.escolhidos, { placeId, nome }] }); },
-  sair: (i) => { const { placeId, nome } = resultados[i]; mudar({ partida: { placeId, nome }, ordem: null, modos: {} }); },
+  por: (i) => {
+    const { placeId, nome, dados, semHorario } = resultados[i];
+    mudar({ escolhidos: [...estado.escolhidos, { placeId, nome, dados, ...(semHorario && { horarios: HORARIO_SUPOSTO, suposto: true }) }] });
+  },
+  sair: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ partida: { placeId, nome, dados }, ordem: null, modos: {} }); },
+  original: (i) => {
+    const l = estado.escolhidos[i];
+    const semHorario = l.dados && !l.dados.regularOpeningHours;
+    mudar({ escolhidos: editar(l.placeId, semHorario ? { horarios: HORARIO_SUPOSTO, suposto: true } : { horarios: undefined }) });
+  },
   rota: (i) => mudar({ prioridade: i, ordem: null, passo: 0 }),
   ir: irPara,
   sobe: (i) => mudar({ ordem: moverParada(i, i - 1), passo: i }),
@@ -420,7 +486,7 @@ const acoes = {
   mais: (i) => mudarDuracao(i, 15),
   fora: (i) => { const { id } = atual.etapas[i]; mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== id) }); },
   otimizar: () => mudar({ ordem: null, modos: {} }),
-  desfazer: () => { const aba = estado.aba; estado = { ...JSON.parse(historico.pop()), aba }; atualizar(); },
+  desfazer: () => { const antes = JSON.parse(historico.pop()); roteiros = antes.roteiros; abrirRoteiro(antes.ativo); },
   modo: (i, modo) => {
     const pontos = pontosDaRota();
     mudar({ ordem: ordemAtual(), modos: { ...estado.modos, [chaveDoTrecho(pontos[i], pontos[i + 1])]: modo }, passo: i + 1 });
@@ -441,17 +507,58 @@ $('tudo').onclick = () => ruas.verTudo();
 $('tracar').onclick = tracar;
 $('antes').onclick = () => irPara(estado.passo - 1);
 $('depois').onclick = () => irPara(estado.passo + 1);
-const abrir = (aba) => { estado.aba = aba; desenhar(); };
+const abrir = (nome) => { aba = nome; desenhar(); };
 $('aba-lugares').onclick = () => abrir('lugares');
 $('aba-rotas').onclick = () => abrir('rotas');
 $('ver').onclick = () => { abrir('rotas'); $('aba-rotas').scrollIntoView({ block: 'nearest' }); };
 for (const id of ['data', 'saida', 'volta']) {
   $(id).onchange = (e) => (e.target.value ? mudar({ [id]: e.target.value }) : desenhar());
 }
+$('nome').onchange = (e) => mudar({ nome: e.target.value.trim() || 'Sem nome' });
+$('roteiro').onchange = (e) => abrirRoteiro(e.target.value);
+const incluir = (roteiro) => { guardarHistorico(); roteiros.push(roteiro); aba = 'lugares'; abrirRoteiro(roteiro.id); };
+$('novo').onclick = () => incluir(novoRoteiro({ nome: `Roteiro ${roteiros.length + 1}`, partida: estado.partida, data: estado.data }));
+$('duplicar').onclick = () => incluir(novoRoteiro({ ...JSON.parse(JSON.stringify(estado)), id: novoRoteiro().id, nome: `${estado.nome} (cópia)` }));
+$('apagar').onclick = () => {
+  guardarHistorico();
+  roteiros = roteiros.filter((r) => r !== estado);
+  aba = 'rotas'; // onde fica o botão Desfazer
+  abrirRoteiro(roteiros[0].id);
+};
+$('escolhidos').addEventListener('toggle', (e) => {
+  if (e.target.open) abertos.add(e.target.dataset.id); else abertos.delete(e.target.dataset.id);
+}, true);
+$('escolhidos').addEventListener('change', (e) => {
+  const campos = e.target.closest('.campos');
+  const [abre, fecha] = ['abre', 'fecha'].map((c) => campos.querySelector(`[data-h=${c}]`).value);
+  if (!abre || !fecha) return;
+  mudar({ escolhidos: editar(estado.escolhidos[e.target.dataset.i].placeId, { horarios: [{ abre, fecha }], suposto: false }) });
+});
+$('form-chave').onsubmit = async (e) => {
+  e.preventDefault();
+  const chave = $('chave').value.trim();
+  if (!chave) return;
+  mostrarErro('');
+  try {
+    await criarClienteGoogle({ chave }).buscarLugares('Recife'); // confere a chave com uma consulta
+    ($('lembrar').checked ? localStorage : sessionStorage).setItem(CHAVE_GOOGLE, chave);
+    location.reload();
+  } catch (erro) {
+    mostrarErro(`A chave não funcionou. ${erro.message}`);
+    $('erro').scrollIntoView({ block: 'center' });
+  }
+};
+$('tirar-chave').onclick = () => {
+  for (const onde of [localStorage, sessionStorage]) onde.removeItem(CHAVE_GOOGLE);
+  location.reload();
+};
 $('andar').onchange = (e) => mudar({ andar: e.target.checked });
 $('busca').onsubmit = async (e) => {
   e.preventDefault();
   mostrarErro('');
+  const botao = e.target.querySelector('button');
+  botao.disabled = true;
+  setTimeout(() => { botao.disabled = false; }, 1100); // no máximo uma busca por segundo
   try {
     resultados = await cliente.buscarLugares($('texto').value);
     desenhar();
@@ -462,32 +569,58 @@ $('busca').onsubmit = async (e) => {
 };
 
 // ---------- início ----------
+function lerGuardado(chave) {
+  try { return JSON.parse(localStorage.getItem(chave)); } catch { return null; }
+}
+function lerChaveGoogle() {
+  try { return sessionStorage.getItem(CHAVE_GOOGLE) ?? localStorage.getItem(CHAVE_GOOGLE); } catch { return null; }
+}
+
 async function iniciar(salvo) {
   let chaveDoMapa = null;
   try {
     const r = await fetch('./api/estado');
     const servidor = r.ok ? await r.json() : {};
-    exemplo = !servidor.google;
-    chaveDoMapa = servidor.chaveDoMapa;
-  } catch { /* página sem servidor: segue com o exemplo */ }
-  if (exemplo) {
-    Object.assign(estado, inicioDeExemplo);
-    try { salvo ??= JSON.parse(localStorage.getItem(CHAVE)); } catch { /* sem armazenamento */ }
-    resultados = await cliente.buscarLugares('');
-    $('fonte').textContent = 'Lugares reais do Recife com posições e horários de exemplo. Preços e tempos são estimativas. O mapa é esquemático.';
-  } else {
-    cliente = clienteDoServidor();
-    $('fonte').textContent = 'Lugares e horários: Google Maps. Preços e tempos são estimativas.';
+    if (servidor.google) {
+      google = clienteDoServidor();
+      chaveDoMapa = servidor.chaveDoMapa;
+      $('config').hidden = true;
+    }
+  } catch { /* página sem servidor */ }
+  const chave = google ? null : lerChaveGoogle();
+  if (chave) {
+    google = criarClienteGoogle({ chave });
+    chaveDoMapa = chave;
+    $('config-titulo').textContent = 'Busca do Google Maps ativa';
+    $('sem-chave').hidden = true;
+    $('com-chave').hidden = false;
   }
-  if (salvo?.escolhidos) Object.assign(estado, salvo);
+  exemplo = !google;
+  $('origem').textContent = `${location.origin}/*`;
+  $('fonte').textContent = google
+    ? 'Lugares e horários: Google Maps. Preços e tempos são estimativas.'
+    : 'Exemplos do Recife com horários aproximados. Demais lugares: © colaboradores do OpenStreetMap. Preços e tempos são estimativas. O mapa é esquemático.';
+
+  salvo ??= lerGuardado(CHAVE);
+  if (salvo?.roteiros?.length) {
+    roteiros = salvo.roteiros.map((r) => novoRoteiro(r));
+  } else {
+    roteiros = roteirosDeExemplo.map((r) => novoRoteiro(r));
+    const antigo = lerGuardado(CHAVE_ANTIGA); // versão com um roteiro só
+    if (antigo?.escolhidos) roteiros[0] = novoRoteiro({ ...antigo, nome: roteiros[0].nome });
+    aba = 'rotas';
+  }
   // Um passeio guardado em data que já passou volta para a próxima data.
-  if (estado.data < dataLocal(new Date())) estado.data = proximoPasseio();
-  if (exemplo && !salvo) estado.aba = 'rotas';
+  const hoje = dataLocal(new Date());
+  for (const r of roteiros) if (r.data < hoje) r.data = proximoPasseio();
+  estado = roteiros.find((r) => r.id === salvo?.ativo) ?? roteiros[0];
+  aba = salvo?.aba ?? aba;
+  if (exemplo) resultados = await clienteDeExemplo.buscarLugares('');
   new ResizeObserver(desenharEsquema).observe($('mapa'));
   await atualizar();
   await abrirRuas(chaveDoMapa);
 }
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => estado);
-if (hot?.ready) hot.ready((d) => iniciar(d?.escolhidos ? d : null));
-else iniciar(hot?.data?.escolhidos ? hot.data : null);
+hot?.snapshot?.(() => ({ roteiros, ativo: estado.id, aba }));
+if (hot?.ready) hot.ready((d) => iniciar(d?.roteiros ? d : null));
+else iniciar(hot?.data?.roteiros ? hot.data : null);
