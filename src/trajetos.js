@@ -15,23 +15,26 @@ export function trajetosDaTabela(linhas) {
   };
 }
 
+// Valores só ilustrativos: ajuste para a sua cidade.
+const TARIFAS = { tarifaBase: 5, precoPorKm: 2, precoPorMinuto: 0.3, precoMinimo: 8 };
+
+/** Preço estimado de uma corrida. Não considera tarifa dinâmica. */
+export function precoDaCorrida(km, minutos, tarifas) {
+  const t = { ...TARIFAS, ...tarifas };
+  const preco = Math.max(t.precoMinimo, t.tarifaBase + km * t.precoPorKm + minutos * t.precoPorMinuto);
+  return Math.round(preco * 100) / 100;
+}
+
 /**
  * Estima os trajetos pela distância em linha reta entre { lat, lng }.
- * Os valores padrão são só ilustrativos: ajuste para a sua cidade.
+ * Aceita as tarifas acima, velocidadeKmH e fatorDeRua (ruas são mais longas
+ * que a linha reta).
  */
-export function trajetosPorCoordenadas({
-  tarifaBase = 5,
-  precoPorKm = 2,
-  precoPorMinuto = 0.3,
-  precoMinimo = 8,
-  velocidadeKmH = 25,
-  fatorDeRua = 1.3, // ruas são mais longas que a linha reta
-} = {}) {
+export function trajetosPorCoordenadas({ velocidadeKmH = 25, fatorDeRua = 1.3, ...tarifas } = {}) {
   return (de, para) => {
     const km = distanciaKm(de, para) * fatorDeRua;
     const minutos = Math.ceil((km / velocidadeKmH) * 60);
-    const preco = Math.max(precoMinimo, tarifaBase + km * precoPorKm + minutos * precoPorMinuto);
-    return { minutos, preco: Math.round(preco * 100) / 100 };
+    return { minutos, preco: precoDaCorrida(km, minutos, tarifas) };
   };
 }
 

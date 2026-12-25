@@ -5,9 +5,10 @@
   "type": "module",
   "private": true,
   "exports": "./src/index.js",
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=20.12" },
   "scripts": {
     "test": "node --test",
-    "exemplo": "node exemplos/tres-lugares.js"
+    "exemplo": "node exemplos/tres-lugares.js",
+    "google": "node exemplos/google.js"
   }
 }

@@ -4,7 +4,7 @@ Monta a melhor ordem de visitas para um dia, equilibrando preço das corridas e 
 
 ## Como usar
 
-Precisa de Node 20 ou mais novo.
+Precisa de Node 20.12 ou mais novo.
 
 ```bash
 npm run exemplo
@@ -27,6 +27,52 @@ const roteiro = montarRoteiro({
   valorDaHora: 30,
 });
 ```
+
+## Com o Google Maps
+
+Lê lugares e horários na Places API (New). Crie uma chave, copie `.env.example` para `.env` e preencha `GOOGLE_API_KEY`. Para protótipo, serve a [chave de demonstração](https://mapsplatform.google.com/maps-demo-key/), que não pede cartão e tem limite diário.
+
+```bash
+npm run google -- --data 2026-12-29 --cidade Recife --hotel "Hotel Central" "Caixa Cultural" "Cais do Sertão"
+```
+
+O exemplo usa a primeira sugestão de cada nome e mostra o endereço para você conferir. No app, deixe o usuário escolher:
+
+```js
+import { criarClienteGoogle, montarRoteiroComGoogle } from './src/index.js';
+
+const cliente = criarClienteGoogle({ chave: process.env.GOOGLE_API_KEY });
+const sugestoes = await cliente.buscarLugares('Caixa Cultural Recife'); // [{ placeId, nome, endereco }]
+
+const resultado = await montarRoteiroComGoogle({
+  cliente,
+  data: '2026-12-29',
+  hotel: { nome: 'Meu hotel', lat: -8.063, lng: -34.873 },
+  lugares: [
+    { placeId: sugestoes[0].placeId, duracao: 90, emCartaz: { de: '2026-12-18', ate: '2027-01-17' } },
+  ],
+});
+```
+
+- **Horários:** para hoje e os próximos seis dias, usa o horário da data, com os feriados que o lugar informou ao Google. Depois disso, usa a grade semanal e inclui um aviso.
+- **Exposições:** o Google não informa. Use `emCartaz` e, se o horário for diferente, `horarios`.
+- **Sem horário no Google:** o lugar sai do roteiro com o motivo em `foraDoRoteiro`, a menos que você informe `horarios`.
+
+### Consumo
+
+| Ação | Consultas |
+|---|---|
+| `buscarLugares` | 1 por busca; não chame a cada tecla |
+| Montar o roteiro | 1 por lugar, e 1 para o hotel se ele não tiver `lat` e `lng` |
+| `usarRoutes: true` (desligado por padrão) | 1 por rota medida, no máximo 3 por roteiro |
+
+`cliente.uso` mostra quantas foram feitas. Defina também um limite de cota no painel do Google.
+
+### Regras do Google
+
+- A chave fica no servidor, nunca no app.
+- Guarde no banco só o `placeId`. Consulte horários e endereços de novo a cada roteiro.
+- Mostre a atribuição "Google Maps" junto dos dados. Veja as [políticas](https://developers.google.com/maps/documentation/places/web-service/policies).
 
 ## Como a escolha é feita
 
@@ -59,3 +105,4 @@ Em cada lugar, `horarios` aceita mais de um período (fecha para almoço) e fech
 - Até 12 lugares por dia.
 - O tempo e o preço de um trajeto não mudam ao longo do dia (sem horário de pico).
 - Um dia por vez.
+- Em lugar aberto 24 horas, a visita não pode atravessar a meia-noite.
