@@ -13,28 +13,10 @@ const DURACAO_PADRAO = 60;
 const MAX_ROTAS = 3;
 
 /**
- * Lê os lugares no Google e monta o roteiro de uma data.
- *
- * Modo econômico (padrão): uma consulta por lugar, e corridas estimadas pela
- * distância. Com usarRoutes, o Google mede só os trechos do roteiro escolhido;
- * se os tempos reais mudarem a ordem, mede de novo, até MAX_ROTAS chamadas.
- *
- * @param {object} p
- * @param {ReturnType<import('./cliente.js').criarClienteGoogle>} p.cliente
- * @param {string} p.data AAAA-MM-DD
- * @param {{placeId?: string, nome?: string, lat?: number, lng?: number}} p.hotel
- *   com lat e lng, não gasta consulta
- * @param {Array<{placeId: string, duracao?: number, prioridade?: number,
- *   horarios?: Array<{abre: string, fecha: string}>,
- *   emCartaz?: {de: string, ate: string}}>} p.lugares
- *   horarios substitui o que vem do Google
- * @param {boolean} [p.usarRoutes]
- * @param {object} [p.tarifas] ver trajetosPorCoordenadas
- * As demais opções são as de montarRoteiro.
+ * Lê hotel e lugares e separa os que abrem na data. Uma consulta por lugar.
+ * `cliente` pode ser qualquer objeto com detalhes(placeId) no formato do Google.
  */
-export async function montarRoteiroComGoogle({
-  cliente, data, hotel, lugares, usarRoutes = false, tarifas, agora = new Date(), ...opcoes
-}) {
+export async function lerLugares({ cliente, data, hotel, lugares, agora = new Date() }) {
   const dia = numeroDoDia(data);
   const pontoHotel = temCoordenadas(hotel)
     ? { nome: 'Hotel', ...hotel, id: hotel.placeId ?? 'hotel' }
@@ -76,6 +58,35 @@ export async function montarRoteiroComGoogle({
       prioridade: pedido.prioridade,
     });
   }
+  return { hotel: pontoHotel, candidatos, foraDoRoteiro, avisos };
+}
+
+/**
+ * Lê os lugares no Google e monta o roteiro de uma data.
+ *
+ * Modo econômico (padrão): uma consulta por lugar, e corridas estimadas pela
+ * distância. Com usarRoutes, o Google mede só os trechos do roteiro escolhido;
+ * se os tempos reais mudarem a ordem, mede de novo, até MAX_ROTAS chamadas.
+ *
+ * @param {object} p
+ * @param {ReturnType<import('./cliente.js').criarClienteGoogle>} p.cliente
+ * @param {string} p.data AAAA-MM-DD
+ * @param {{placeId?: string, nome?: string, lat?: number, lng?: number}} p.hotel
+ *   com lat e lng, não gasta consulta
+ * @param {Array<{placeId: string, duracao?: number, prioridade?: number,
+ *   horarios?: Array<{abre: string, fecha: string}>,
+ *   emCartaz?: {de: string, ate: string}}>} p.lugares
+ *   horarios substitui o que vem do Google
+ * @param {boolean} [p.usarRoutes]
+ * @param {object} [p.tarifas] ver trajetosPorCoordenadas
+ * As demais opções são as de montarRoteiro.
+ */
+export async function montarRoteiroComGoogle({
+  cliente, data, hotel, lugares, usarRoutes = false, tarifas, agora = new Date(), ...opcoes
+}) {
+  const { hotel: pontoHotel, candidatos, foraDoRoteiro, avisos } = await lerLugares({
+    cliente, data, hotel, lugares, agora,
+  });
 
   if (candidatos.length === 0) {
     return { data, hotel: pontoHotel, roteiro: null, foraDoRoteiro, avisos, tempos: null };

@@ -39,12 +39,7 @@ export function montarRoteiro({
   let limite = paraMinutos(voltaAte);
   if (limite <= inicio) limite += DIA; // volta depois da meia-noite
 
-  const paradas = lugares.map((l) => ({
-    lugar: l,
-    duracao: l.duracao,
-    prioridade: l.prioridade ?? 1,
-    periodos: l.horarios.map(lerPeriodo).sort((a, b) => a.inicio - b.inicio),
-  }));
+  const paradas = prepararParadas(lugares);
   const matriz = criarMatriz([...lugares, hotel], trajetos);
 
   let melhor = null;
@@ -53,6 +48,42 @@ export function montarRoteiro({
     if (candidato && (!melhor || comparar(candidato, melhor) < 0)) melhor = candidato;
   }
   return formatar(melhor, paradas, matriz, valorDaHora);
+}
+
+/**
+ * Calcula horários e preços de uma ordem escolhida pelo usuário, sem otimizar.
+ * Quem já estiver fechado na chegada é pulado e aparece em naoCouberam.
+ * Aceita as opções de montarRoteiro, exceto saidaMaxima e passoDaSaida.
+ */
+export function avaliarOrdem({
+  hotel, lugares, trajetos, saida = '08:00', voltaAte = '23:00', valorDaHora = 30,
+}) {
+  validar(hotel, lugares, 1, valorDaHora);
+  const inicio = paraMinutos(saida);
+  let limite = paraMinutos(voltaAte);
+  if (limite <= inicio) limite += DIA;
+  const paradas = prepararParadas(lugares);
+  const matriz = criarMatriz([...lugares, hotel], trajetos);
+  const casa = paradas.length;
+
+  let caminho = null;
+  let visitas = 0;
+  paradas.forEach((parada, i) => {
+    const trajeto = matriz[caminho?.parada ?? casa][i];
+    const chegada = (caminho?.fim ?? inicio) + trajeto.minutos;
+    const entrada = proximaEntrada(parada, chegada);
+    if (entrada === null) return;
+    const fim = entrada + parada.duracao;
+    if (fim + matriz[i][casa].minutos > limite) return;
+    visitas += parada.duracao;
+    caminho = { parada: i, anterior: caminho, chegada, entrada, fim, preco: (caminho?.preco ?? 0) + trajeto.preco };
+  });
+  if (!caminho) return formatar(null, paradas, matriz, valorDaHora);
+  const volta = matriz[caminho.parada][casa];
+  const chegada = caminho.fim + volta.minutos;
+  const preco = caminho.preco + volta.preco;
+  const nota = preco + ((chegada - inicio - visitas) / 60) * valorDaHora;
+  return formatar({ caminho, saida: inicio, chegada, preco, nota }, paradas, matriz, valorDaHora);
 }
 
 /**
@@ -129,6 +160,15 @@ function comparar(a, b) {
   if (Math.abs(a.prioridade - b.prioridade) > EPS) return b.prioridade - a.prioridade;
   if (Math.abs(a.nota - b.nota) > EPS) return a.nota - b.nota;
   return a.chegada - b.chegada;
+}
+
+function prepararParadas(lugares) {
+  return lugares.map((l) => ({
+    lugar: l,
+    duracao: l.duracao,
+    prioridade: l.prioridade ?? 1,
+    periodos: l.horarios.map(lerPeriodo).sort((a, b) => a.inicio - b.inicio),
+  }));
 }
 
 function criarMatriz(pontos, trajetos) {

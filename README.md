@@ -7,6 +7,7 @@ Monta a melhor ordem de visitas para um dia, equilibrando preço das corridas e 
 Precisa de Node 20.12 ou mais novo.
 
 ```bash
+npm run tela      # abre em http://localhost:3000
 npm run exemplo
 npm test
 ```
@@ -27,6 +28,12 @@ const roteiro = montarRoteiro({
   valorDaHora: 30,
 });
 ```
+
+## Tela
+
+`npm run tela` sobe um servidor só para o seu computador. Sem `GOOGLE_API_KEY`, a tela usa lugares de exemplo do Recife; com a chave no `.env`, busca lugares e horários no Google. A chave fica no servidor.
+
+O roteiro é calculado no navegador, então trocar a rota, a ordem ou o transporte não gasta consultas. O servidor não tem login nem limite de uso: não o publique na internet assim.
 
 ## Com o Google Maps
 

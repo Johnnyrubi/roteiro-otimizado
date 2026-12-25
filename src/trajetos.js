@@ -38,6 +38,12 @@ export function trajetosPorCoordenadas({ velocidadeKmH = 25, fatorDeRua = 1.3, .
   };
 }
 
+/** Trajeto a pé estimado: sem custo, a 4,5 km/h. */
+export function trajetoAPe(de, para, { fatorDeRua = 1.3, velocidadeKmH = 4.5 } = {}) {
+  const km = distanciaKm(de, para) * fatorDeRua;
+  return { minutos: Math.ceil((km / velocidadeKmH) * 60), preco: 0 };
+}
+
 function distanciaKm(a, b) {
   for (const p of [a, b]) {
     if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) {

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Roteiro do dia</title>
+<meta name="claude:search" content="Planejador de roteiro de um dia. A pessoa escolhe os lugares e o ponto de partida, compara rotas por preço e tempo, muda a ordem, o transporte e a duração de cada parada e percorre o trajeto passo a passo em um mapa esquemático azul com linha amarela. Também: itinerário, planejador de passeio, otimizador de rotas.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1a2b);--ink:light-dark(#0d2038,#eef4fb);--soft:light-dark(#53647a,#a9bbd0);--line:light-dark(#d5dde6,#2a3f58);--zone:light-dark(#fff4cc,#2b3020);--sea:light-dark(#0a56a3,#083a70);--sun:#ffcf33;--act:light-dark(#c93a1e,#ff8a6b);--on:light-dark(#fff,#1a0a05)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ol,ul{margin:0;padding:0}ol,ul{list-style:none}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-weight:600;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+.p{background:var(--act);border-color:var(--act);color:var(--on)}
+small,.s{font-size:14px;color:var(--soft)}
+a{color:inherit;font-weight:600}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{display:grid;min-height:100vh}
+.mapa{background:var(--sea);color:#fff;display:flex;flex-direction:column}
+.mapa h1{font-size:32px;line-height:1.05;font-weight:800;padding:20px 20px 0}
+.mapa svg{display:block;width:100%;height:clamp(220px,38vh,340px)}
+.mapa text{font:800 15px Figtree,system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+.no{cursor:pointer}.no:focus-visible{outline:none}.no:focus-visible circle{stroke:#fff;stroke-width:4}
+#aqui{transition:transform .45s ease}
+.passo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:0 20px 20px;min-height:84px}
+.passo button{background:transparent;color:#fff;border-color:#ffffff80}
+.passo :focus-visible{outline-color:var(--sun)}
+.passo p{text-align:center;line-height:1.3}.passo b{display:block;font-size:18px}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mapa{position:sticky;top:0;height:100vh}.mapa svg{flex:1;height:auto;min-height:0}.mapa h1{font-size:40px;padding:32px 32px 0}.passo{padding:0 32px 32px}}
+</style>
+<main>
+<section class="mapa" aria-label="Percurso">
+  <h1>Roteiro do dia</h1>
+  <svg id="mapa" role="group" aria-label="Mapa esquemático das paradas"></svg>
+  <div class="passo">
+    <button id="antes" type="button">Voltar</button>
+    <p id="legenda" aria-live="polite"></p>
+    <button id="depois" type="button">Avançar</button>
+  </div>
+</section>
+<style>
+.painel{padding:20px clamp(16px,4vw,40px) 40px}
+.abas{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--zone);margin-bottom:20px}
+.abas button{border:0;background:transparent}.abas [aria-selected=true]{background:var(--ink);color:var(--bg)}
+.campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:12px 0}
+label{display:grid;gap:4px;font-size:14px;font-weight:600}
+input:not([type=checkbox]){width:100%;min-height:44px;padding:0 12px;border:1px solid var(--soft);border-radius:8px;background:var(--bg);font-size:16px}
+.marca{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;font-weight:400}
+.marca input{width:22px;height:22px;accent-color:var(--act);flex:none}
+h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size:18px;line-height:1.25}
+.linha{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+.linha>div:first-child{flex:1 1 180px}
+.busca{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.ir{width:100%;min-height:52px;margin-top:20px;font-size:18px}
+#erro{margin-bottom:16px;padding:12px;border-radius:8px;background:var(--zone)}
+</style>
+<section class="painel">
+  <div class="abas" role="tablist">
+    <button id="aba-lugares" role="tab" aria-controls="lugares" type="button">Lugares</button>
+    <button id="aba-rotas" role="tab" aria-controls="rotas" type="button">Rotas</button>
+  </div>
+  <p id="erro" role="alert" hidden></p>
+
+  <div id="lugares" role="tabpanel" aria-labelledby="aba-lugares">
+    <h3 id="partida"></h3>
+    <div class="campos">
+      <label>Data<input id="data" type="date"></label>
+      <label>Sair às<input id="saida" type="time"></label>
+      <label>Voltar até<input id="volta" type="time"></label>
+    </div>
+    <label class="marca"><input id="andar" type="checkbox"> Ir a pé em trechos de até 15 minutos</label>
+    <h2>Vou visitar</h2>
+    <ul id="escolhidos"></ul>
+    <h2>Adicionar lugar</h2>
+    <form id="busca" class="busca">
+      <input id="texto" type="search" aria-label="Nome do lugar" placeholder="Nome ou bairro" autocomplete="off">
+      <button type="submit">Buscar</button>
+    </form>
+    <ul id="resultados" style="margin-top:12px"></ul>
+    <button id="ver" class="p ir" type="button"></button>
+  </div>
+<style>
+.op{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.op button{display:grid;gap:2px;padding:12px;text-align:left;align-content:start;font-weight:400}
+.op b{font-size:24px;line-height:1.1;font-weight:800}.op [aria-pressed=true]{border:3px solid var(--act);padding:10px}
+.topo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:24px 0 8px}.topo h2{margin:0;flex:1 1 160px}
+.parada{border-radius:12px;padding:14px;border:1px solid var(--line)}
+.parada.atual{background:var(--zone);border-color:transparent}
+.parada .nome{display:flex;gap:12px;width:100%;padding:0;border:0;background:transparent;text-align:left;font-weight:400;align-items:center}
+.num{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--sun);color:#0d2038;font-weight:800}
+.acoes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}.acoes button{padding:0 12px}
+.trecho{margin-left:31px;border-left:4px solid var(--sun);padding:12px 0 12px 18px}
+.trecho.pe{border-left-style:dotted}
+.trecho a{display:inline-flex;align-items:center;min-height:44px;margin-right:16px}
+.trecho [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+</style>
+  <div id="rotas" role="tabpanel" aria-labelledby="aba-rotas" hidden></div>
+  <p id="fonte" class="s" style="margin-top:24px"></p>
+</section>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

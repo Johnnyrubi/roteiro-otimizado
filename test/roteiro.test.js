@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { montarRoteiro, trajetosDaTabela, trajetosPorCoordenadas } from '../src/index.js';
+import { avaliarOrdem, montarRoteiro, trajetosDaTabela, trajetosPorCoordenadas } from '../src/index.js';
 import { exemplo } from '../exemplos/dados.js';
 
 const ids = (r) => r.etapas.map((e) => e.id);
@@ -127,4 +127,22 @@ test('igual à força bruta em 300 casos aleatórios', () => {
     if (melhor.nota === null) assert.equal(r.nota, null);
     else assert.ok(Math.abs(r.nota - melhor.nota) < 0.006, `caso ${caso}: ${r.nota} x ${melhor.nota}`);
   }
+});
+
+test('avaliarOrdem respeita a ordem pedida e pula quem já fechou', () => {
+  const [cafe, zoo, mercado] = exemplo.lugares;
+  const r = avaliarOrdem({ ...exemplo, lugares: [zoo, mercado, cafe] });
+  assert.deepEqual(ids(r), ['Zoológico', 'Mercado Central', 'Café A']);
+  assert.equal(r.precoTotal, 98);
+  assert.equal(r.esperaMinutos, 60);
+  assert.equal(r.voltaAoHotel, '16:00');
+  const tarde = avaliarOrdem({ ...exemplo, saida: '13:30', lugares: [zoo, mercado, cafe] });
+  assert.deepEqual(ids(tarde), ['Zoológico', 'Café A']);
+  assert.deepEqual(tarde.naoCouberam, ['Mercado Central']);
+});
+
+test('avaliarOrdem concorda com montarRoteiro na ordem ótima', () => {
+  const otimo = montarRoteiro(exemplo);
+  const lugares = ids(otimo).map((id) => exemplo.lugares.find((l) => l.id === id));
+  assert.deepEqual(avaliarOrdem({ ...exemplo, lugares }), otimo);
 });
