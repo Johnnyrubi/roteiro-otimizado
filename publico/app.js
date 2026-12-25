@@ -2,6 +2,7 @@ import {
   avaliarOrdem, lerLugares, linkDeNavegacao, MAX_LUGARES, montarRoteiro, trajetoAPe, trajetosPorCoordenadas,
 } from './src/index.js';
 import { clienteDeExemplo, inicioDeExemplo } from './exemplo.js';
+import { decodificarLinha, mapaGoogle, mapaLivre, tracarLivre } from './mapa.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -28,6 +29,8 @@ let lidos = null; // lugares com posição e horário na data
 let rotas = []; // rotas distintas, uma por prioridade ou agrupadas
 let atual = null; // rota em exibição
 let versao = 0;
+let ruas = null; // mapa com ruas; sem ele, vale o desenho esquemático
+const tracados = new Map(); // caminhos pelas ruas já buscados, por trecho
 
 /** Amanhã, ou terça se amanhã for segunda, quando muitos museus fecham. */
 function proximoPasseio() {
@@ -40,15 +43,16 @@ function dataLocal(d) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 }
 
+async function pedir(caminho) {
+  const r = await fetch(caminho);
+  const dados = await r.json();
+  if (!r.ok) throw new Error(dados.erro ?? 'Falha ao consultar os dados.');
+  return dados;
+}
+
 /** Cliente que consulta o servidor. Cada lugar é lido uma vez por visita à página. */
 function clienteDoServidor() {
   const cache = new Map();
-  const pedir = async (caminho) => {
-    const r = await fetch(caminho);
-    const dados = await r.json();
-    if (!r.ok) throw new Error(dados.erro ?? 'Falha ao consultar os dados.');
-    return dados;
-  };
   return {
     buscarLugares: (texto) => pedir(`./api/buscar?${new URLSearchParams({ q: texto })}`),
     detalhes(id) {
@@ -277,6 +281,71 @@ function posicionar(pontos, w, h) {
 }
 
 function desenharMapa() {
+  desenharEsquema();
+  desenharRuas();
+}
+
+const pontoDe = ({ lat, lng }) => `${lat},${lng}`;
+const chaveDoTracado = (de, para) => `${pontoDe(de)}>${pontoDe(para)}`;
+
+function desenharRuas() {
+  if (!ruas) return;
+  $('tudo').disabled = !atual?.etapas.length;
+  if (!atual?.etapas.length) {
+    $('tracar').disabled = true;
+    ruas.limpar();
+    return;
+  }
+  const pontos = pontosDaRota();
+  const corridas = [...atual.etapas.map((e) => e.corrida), atual.corridaDeVolta];
+  const trechos = corridas.map((c, i) => {
+    const pe = c.modo === 'pe';
+    const linha = pe ? null : tracados.get(chaveDoTracado(pontos[i], pontos[i + 1]));
+    return { caminho: linha ?? [pontos[i], pontos[i + 1]], pe, falta: !pe && !linha, feito: i < estado.passo, atual: i === estado.passo - 1 };
+  });
+  $('tracar').disabled = !trechos.some((t) => t.falta);
+  ruas.mostrar({ pontos: pontos.slice(0, -1), trechos, passo: estado.passo, aoTocar: irPara });
+}
+
+/** Busca o caminho pelas ruas. Só ao pedir, porque com o Google gasta uma consulta. */
+async function tracar() {
+  const pontos = pontosDaRota();
+  $('tracar').disabled = true;
+  mostrarErro('');
+  try {
+    let linhas;
+    if (exemplo) linhas = await tracarLivre(pontos);
+    else linhas = (await pedir(`./api/tracado?${new URLSearchParams({ pontos: pontos.map(pontoDe).join(';') })}`)).map(decodificarLinha);
+    linhas.forEach((l, i) => { if (l.length > 1) tracados.set(chaveDoTracado(pontos[i], pontos[i + 1]), l); });
+  } catch (erro) {
+    mostrarErro(erro.message);
+  }
+  desenharRuas();
+}
+
+/** Troca o esquema pelo mapa com ruas. Se falhar, o esquema continua. */
+async function abrirRuas(chaveDoMapa) {
+  // Dados do Google só podem aparecer em um mapa do Google.
+  if (!exemplo && !chaveDoMapa) return;
+  const esconder = () => {
+    ruas = null;
+    document.querySelector('.mapa').classList.remove('com-ruas');
+    $('ferramentas').hidden = true;
+  };
+  addEventListener('mapa-recusado', () => { esconder(); mostrarErro('O Google recusou a chave do mapa. Confira GOOGLE_MAPS_BROWSER_KEY.'); });
+  try {
+    ruas = await (exemplo ? mapaLivre($('ruas')) : mapaGoogle($('ruas'), chaveDoMapa));
+    document.querySelector('.mapa').classList.add('com-ruas');
+    $('ferramentas').hidden = false;
+    if (exemplo) $('fonte').textContent = $('fonte').textContent.replace(' O mapa é esquemático.', '');
+    desenharRuas();
+  } catch (erro) {
+    esconder();
+    if (!exemplo) mostrarErro(erro.message);
+  }
+}
+
+function desenharEsquema() {
   const svg = $('mapa');
   const [w, h] = [svg.clientWidth, svg.clientHeight];
   if (!w || !h) return;
@@ -367,6 +436,8 @@ document.addEventListener('click', acionar);
 $('mapa').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acionar(e); }
 });
+$('tudo').onclick = () => ruas.verTudo();
+$('tracar').onclick = tracar;
 $('antes').onclick = () => irPara(estado.passo - 1);
 $('depois').onclick = () => irPara(estado.passo + 1);
 const abrir = (aba) => { estado.aba = aba; desenhar(); };
@@ -391,9 +462,12 @@ $('busca').onsubmit = async (e) => {
 
 // ---------- início ----------
 async function iniciar(salvo) {
+  let chaveDoMapa = null;
   try {
     const r = await fetch('./api/estado');
-    exemplo = !(r.ok && (await r.json()).google);
+    const servidor = r.ok ? await r.json() : {};
+    exemplo = !servidor.google;
+    chaveDoMapa = servidor.chaveDoMapa;
   } catch { /* página sem servidor: segue com o exemplo */ }
   if (exemplo) {
     Object.assign(estado, inicioDeExemplo);
@@ -408,8 +482,9 @@ async function iniciar(salvo) {
   // Um passeio guardado em data que já passou volta para a próxima data.
   if (estado.data < dataLocal(new Date())) estado.data = proximoPasseio();
   if (exemplo && !salvo) estado.aba = 'rotas';
-  new ResizeObserver(desenharMapa).observe($('mapa'));
+  new ResizeObserver(desenharEsquema).observe($('mapa'));
   await atualizar();
+  await abrirRuas(chaveDoMapa);
 }
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => estado);

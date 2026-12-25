@@ -33,6 +33,12 @@ const roteiro = montarRoteiro({
 
 `npm run tela` sobe um servidor só para o seu computador. Sem `GOOGLE_API_KEY`, a tela usa lugares de exemplo do Recife; com a chave no `.env`, busca lugares e horários no Google. A chave fica no servidor.
 
+O mapa mostra ruas de verdade:
+
+- **Sem chave:** OpenStreetMap. O botão "Traçar pelas ruas" usa o servidor público do OSRM, que é só para testes sem fins comerciais.
+- **Com as chaves:** Google Maps. Além de `GOOGLE_API_KEY`, preencha `GOOGLE_MAPS_BROWSER_KEY` com uma segunda chave, porque esta aparece no navegador. Restrinja-a à Maps JavaScript API e ao endereço do site. Cada abertura da página conta como um carregamento de mapa, e "Traçar pelas ruas" gasta uma consulta da Routes.
+- **Se o mapa não abrir:** aparece um desenho esquemático.
+
 O roteiro é calculado no navegador, então trocar a rota, a ordem ou o transporte não gasta consultas. O servidor não tem login nem limite de uso: não o publique na internet assim.
 
 ## Com o Google Maps

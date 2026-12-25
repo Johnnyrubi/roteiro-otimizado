@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { decodificarLinha } from '../publico/mapa.js';
 import { criarClienteGoogle, horariosNoDia, montarRoteiroComGoogle } from '../src/index.js';
 
 // Sexta, 25/12/2026, 18:00 em Recife
@@ -172,4 +173,19 @@ test('erros do Google e falta de chave são claros e não vazam a chave', async 
   assert.throws(() => criarClienteGoogle({}), /GOOGLE_API_KEY/);
   const { cliente } = googleFalso([]);
   await assert.rejects(cliente.detalhes('nada'), (e) => /404.*Not found/.test(e.message) && !e.message.includes('segredo'));
+});
+
+test('tracado pede só a linha dos trechos, em uma chamada', async () => {
+  let campos;
+  const cliente = criarClienteGoogle({ chave: 'x', fetch: async (_, init) => {
+    campos = init.headers['X-Goog-FieldMask'];
+    return new Response(JSON.stringify({ routes: [{ legs: [{ polyline: { encodedPolyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' } }] }] }));
+  } });
+  const [linha] = await cliente.tracado([{ lat: 1, lng: 1 }, { lat: 2, lng: 2 }]);
+  assert.equal(campos, 'routes.legs.polyline.encodedPolyline');
+  assert.equal(cliente.uso.rotas, 1);
+  // Exemplo da documentação do formato
+  assert.deepEqual(decodificarLinha(linha), [
+    { lat: 38.5, lng: -120.2 }, { lat: 40.7, lng: -120.95 }, { lat: 43.252, lng: -126.453 },
+  ]);
 });

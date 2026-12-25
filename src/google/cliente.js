@@ -42,6 +42,20 @@ export function criarClienteGoogle({
     return dados;
   }
 
+  async function rota(pontos, campos) {
+    const local = (p) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
+    const dados = await chamar('rotas', ROUTES, campos, {
+      origin: local(pontos[0]),
+      destination: local(pontos.at(-1)),
+      intermediates: pontos.slice(1, -1).map(local),
+      travelMode: 'DRIVE',
+      routingPreference: 'TRAFFIC_UNAWARE',
+    });
+    const pernas = dados.routes?.[0]?.legs;
+    if (pernas?.length !== pontos.length - 1) throw new Error('O Google não encontrou uma rota de carro.');
+    return pernas;
+  }
+
   return {
     uso,
 
@@ -83,20 +97,17 @@ export function criarClienteGoogle({
      * chamada para a rota inteira, em vez de uma matriz cobrada por par.
      */
     async trechos(pontos) {
-      const local = (p) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
-      const dados = await chamar('rotas', ROUTES, 'routes.legs.duration,routes.legs.distanceMeters', {
-        origin: local(pontos[0]),
-        destination: local(pontos.at(-1)),
-        intermediates: pontos.slice(1, -1).map(local),
-        travelMode: 'DRIVE',
-        routingPreference: 'TRAFFIC_UNAWARE',
-      });
-      const pernas = dados.routes?.[0]?.legs;
-      if (pernas?.length !== pontos.length - 1) throw new Error('O Google não encontrou uma rota de carro.');
+      const pernas = await rota(pontos, 'routes.legs.duration,routes.legs.distanceMeters');
       return pernas.map((l) => ({
         minutos: Math.ceil(parseFloat(l.duration ?? '0') / 60),
         km: (l.distanceMeters ?? 0) / 1000, // o Google omite valores zero
       }));
+    },
+
+    /** Desenho de cada trecho pelas ruas, no formato compacto do Google. Uma chamada. */
+    async tracado(pontos) {
+      const pernas = await rota(pontos, 'routes.legs.polyline.encodedPolyline');
+      return pernas.map((l) => l.polyline?.encodedPolyline ?? '');
     },
   };
 }

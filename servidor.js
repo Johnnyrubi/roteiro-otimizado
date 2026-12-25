@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
-import { criarClienteGoogle } from './src/index.js';
+import { criarClienteGoogle, MAX_LUGARES } from './src/index.js';
 
 try { process.loadEnvFile(); } catch { /* sem .env */ }
 
@@ -23,7 +23,7 @@ const servidor = createServer(async (req, res) => {
       // Impede que outros sites abertos no navegador gastem a sua cota.
       const local = [`localhost:${porta}`, `127.0.0.1:${porta}`].includes(req.headers.host);
       if (!local || req.headers['sec-fetch-site'] === 'cross-site') return json(403, { erro: 'Acesso negado.' });
-      if (url.pathname === '/api/estado') return json(200, { google: Boolean(google) });
+      if (url.pathname === '/api/estado') return json(200, { google: Boolean(google), chaveDoMapa: google ? process.env.GOOGLE_MAPS_BROWSER_KEY || null : null });
       if (!google) return json(503, { erro: 'Falta GOOGLE_API_KEY no servidor.' });
       if (url.pathname === '/api/buscar') {
         const texto = (url.searchParams.get('q') ?? '').slice(0, 120);
@@ -33,6 +33,16 @@ const servidor = createServer(async (req, res) => {
         const id = url.searchParams.get('id') ?? '';
         if (!/^[\w-]{10,400}$/.test(id)) return json(400, { erro: 'Lugar inválido.' });
         return json(200, await google.detalhes(id));
+      }
+      if (url.pathname === '/api/tracado') {
+        const pontos = (url.searchParams.get('pontos') ?? '').split(';').map((p) => {
+          const [lat, lng, sobra] = p.split(',').map(Number);
+          return { lat, lng, valido: sobra === undefined && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 };
+        });
+        if (pontos.length < 2 || pontos.length > MAX_LUGARES + 2 || !pontos.every((p) => p.valido)) {
+          return json(400, { erro: 'Pontos inválidos.' });
+        }
+        return json(200, await google.tracado(pontos));
       }
       return json(404, { erro: 'Não encontrado.' });
     }
