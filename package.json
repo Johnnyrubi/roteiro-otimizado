@@ -1,0 +1,13 @@
+{
+  "name": "roteiro-otimizado",
+  "version": "0.1.0",
+  "description": "Monta o roteiro com melhor custo-benefício entre preço de corrida e tempo, respeitando horários de funcionamento.",
+  "type": "module",
+  "private": true,
+  "exports": "./src/index.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test",
+    "exemplo": "node exemplos/tres-lugares.js"
+  }
+}
