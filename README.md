@@ -47,7 +47,7 @@ Dá para ter vários roteiros, salvos no navegador.
 
 ### No Codespaces
 
-Abra no [GitHub Codespaces](https://codespaces.new/Johnnyrubi/roteiro-otimizado/tree/mapa-com-ruas) e clique em "Create codespace". A tela inicia sozinha; se a aba não abrir, vá em "Ports" (Portas) e abra a porta 3000. Mantenha a porta privada. Quando terminar, pare o codespace em https://github.com/codespaces para não gastar a cota.
+Abra no [GitHub Codespaces](https://codespaces.new/Johnnyrubi/roteiro-otimizado/tree/viagem-em-dias) e clique em "Create codespace". A tela inicia sozinha; se a aba não abrir, vá em "Ports" (Portas) e abra a porta 3000. Mantenha a porta privada. Quando terminar, pare o codespace em https://github.com/codespaces para não gastar a cota.
 
 O mapa mostra ruas de verdade:
 
@@ -111,6 +111,30 @@ nota = preço das corridas + (horas de deslocamento e espera) × valorDaHora
 
 Vence a menor nota. `valorDaHora: 0` busca só o menor preço; valores altos priorizam tempo. Se não couber tudo no dia, fica o conjunto com a maior soma de `prioridade` (padrão 1), e o resto aparece em `naoCouberam`.
 
+## Viagem de vários dias
+
+```js
+import { montarViagem } from './src/index.js';
+
+const viagem = montarViagem({
+  dias: [
+    { data: '2026-12-26', hotel, saida: '09:00', voltaAte: '20:00' },
+    { data: '2026-12-27', hotel, destino: aeroporto, saida: '10:00', voltaAte: '16:00' },
+  ],
+  lugares: [
+    // um horário por dia, na mesma ordem; lista vazia = fechado
+    { id: 'Museu', lat, lng, duracao: 90, horariosPorDia: [[], [{ abre: '10:00', fecha: '17:00' }]] },
+    { id: 'Café', lat, lng, duracao: 45, horariosPorDia: [aberto, aberto], dia: '2026-12-26' }, // dia fixo
+  ],
+  trajetos,
+  maxPorDia: 4,
+});
+```
+
+A divisão em dias e a ordem de cada dia são escolhidas juntas, pela menor soma de notas. Não há um passo separado de agrupar por região: lugares próximos caem no mesmo dia porque isso economiza corrida e tempo, e mudam de dia quando o horário obriga. Até 12 lugares, o resultado é o melhor possível; acima disso, é aproximado (`exato: false`). Em 60 viagens de teste com 10 lugares, o modo aproximado ficou em média 2% acima da melhor nota, e 12% no pior caso.
+
+Sem `maxPorDia`, ele junta tudo em poucos dias, porque sair do hotel menos vezes custa menos.
+
 ## Opções
 
 | Opção | Padrão | Para que serve |
@@ -131,7 +155,6 @@ Em cada lugar, `horarios` aceita mais de um período (fecha para almoço) e fech
 
 ## Limites
 
-- Até 12 lugares por dia.
+- Até 12 lugares por dia. Na tela, até 30 lugares e 7 dias por viagem.
 - O tempo e o preço de um trajeto não mudam ao longo do dia (sem horário de pico).
-- Um dia por vez.
 - Em lugar aberto 24 horas, a visita não pode atravessar a meia-noite.

@@ -12,7 +12,8 @@ const EPS = 1e-9;
  * entre roteiros com a mesma soma, vence a menor nota.
  *
  * @param {object} p
- * @param {{id: string}} p.hotel
+ * @param {{id: string}} p.hotel de onde sai
+ * @param {{id: string}} [p.destino] onde termina; se não informado, volta ao hotel
  * @param {Array<{id: string, horarios: Array<{abre: string, fecha: string}>,
  *   duracao: number, prioridade?: number}>} p.lugares duracao em minutos
  * @param {(de: object, para: object) => {minutos: number, preco: number}} p.trajetos
@@ -24,6 +25,7 @@ const EPS = 1e-9;
  */
 export function montarRoteiro({
   hotel,
+  destino = hotel,
   lugares,
   trajetos,
   saida = '08:00',
@@ -40,12 +42,13 @@ export function montarRoteiro({
   if (limite <= inicio) limite += DIA; // volta depois da meia-noite
 
   const paradas = prepararParadas(lugares);
-  const matriz = criarMatriz([...lugares, hotel], trajetos);
+  const matriz = criarMatriz([...lugares, hotel, destino], trajetos);
 
   let melhor = null;
   for (let t = inicio; t <= ultimaSaida; t += passoDaSaida) {
-    const candidato = resolver(paradas, matriz, t, limite, valorDaHora);
-    if (candidato && (!melhor || comparar(candidato, melhor) < 0)) melhor = candidato;
+    for (const candidato of resolver(paradas, matriz, t, limite, valorDaHora)) {
+      if (candidato && (!melhor || comparar(candidato, melhor) < 0)) melhor = candidato;
+    }
   }
   return formatar(melhor, paradas, matriz, valorDaHora);
 }
@@ -56,15 +59,16 @@ export function montarRoteiro({
  * Aceita as opções de montarRoteiro, exceto saidaMaxima e passoDaSaida.
  */
 export function avaliarOrdem({
-  hotel, lugares, trajetos, saida = '08:00', voltaAte = '23:00', valorDaHora = 30,
+  hotel, destino = hotel, lugares, trajetos, saida = '08:00', voltaAte = '23:00', valorDaHora = 30,
 }) {
   validar(hotel, lugares, 1, valorDaHora);
   const inicio = paraMinutos(saida);
   let limite = paraMinutos(voltaAte);
   if (limite <= inicio) limite += DIA;
   const paradas = prepararParadas(lugares);
-  const matriz = criarMatriz([...lugares, hotel], trajetos);
+  const matriz = criarMatriz([...lugares, hotel, destino], trajetos);
   const casa = paradas.length;
+  const final = casa + 1;
 
   let caminho = null;
   let visitas = 0;
@@ -74,12 +78,12 @@ export function avaliarOrdem({
     const entrada = proximaEntrada(parada, chegada);
     if (entrada === null) return;
     const fim = entrada + parada.duracao;
-    if (fim + matriz[i][casa].minutos > limite) return;
+    if (fim + matriz[i][final].minutos > limite) return;
     visitas += parada.duracao;
     caminho = { parada: i, anterior: caminho, chegada, entrada, fim, preco: (caminho?.preco ?? 0) + trajeto.preco };
   });
   if (!caminho) return formatar(null, paradas, matriz, valorDaHora);
-  const volta = matriz[caminho.parada][casa];
+  const volta = matriz[caminho.parada][final];
   const chegada = caminho.fim + volta.minutos;
   const preco = caminho.preco + volta.preco;
   const nota = preco + ((chegada - inicio - visitas) / 60) * valorDaHora;
@@ -90,10 +94,14 @@ export function avaliarOrdem({
  * Programação dinâmica sobre (lugares já visitados, último lugar). Em cada
  * estado guarda só os caminhos que nenhum outro vence em horário E em preço,
  * então o resultado é exato sem testar todas as ordens.
+ *
+ * Devolve o melhor roteiro de cada conjunto de lugares, indexado pela máscara
+ * de bits do conjunto; undefined quando o conjunto não cabe no dia.
  */
-function resolver(paradas, matriz, saida, limite, valorDaHora) {
+export function resolver(paradas, matriz, saida, limite, valorDaHora) {
   const n = paradas.length;
   const hotel = n;
+  const destino = n + 1;
   const estados = Array.from({ length: 1 << n }, () => Array.from({ length: n }, () => []));
 
   const visitar = (anterior, de, para, hora, preco, mascara) => {
@@ -102,7 +110,7 @@ function resolver(paradas, matriz, saida, limite, valorDaHora) {
     const entrada = proximaEntrada(paradas[para], chegada);
     if (entrada === null) return;
     const fim = entrada + paradas[para].duracao;
-    if (fim + matriz[para][hotel].minutos > limite) return;
+    if (fim + matriz[para][destino].minutos > limite) return;
     guardar(estados[mascara | (1 << para)][para], {
       parada: para, anterior, chegada, entrada, fim, preco: preco + trajeto.preco,
     });
@@ -110,7 +118,7 @@ function resolver(paradas, matriz, saida, limite, valorDaHora) {
 
   for (let i = 0; i < n; i++) visitar(null, hotel, i, saida, 0, 0);
 
-  let melhor = null;
+  const porConjunto = new Array(1 << n);
   for (let mascara = 1; mascara < 1 << n; mascara++) {
     let prioridade = 0;
     let visitas = 0;
@@ -122,12 +130,13 @@ function resolver(paradas, matriz, saida, limite, valorDaHora) {
     }
     for (let ultimo = 0; ultimo < n; ultimo++) {
       for (const caminho of estados[mascara][ultimo]) {
-        const volta = matriz[ultimo][hotel];
+        const volta = matriz[ultimo][destino];
         const chegada = caminho.fim + volta.minutos;
         const preco = caminho.preco + volta.preco;
         const nota = preco + ((chegada - saida - visitas) / 60) * valorDaHora;
         const candidato = { caminho, saida, chegada, preco, nota, prioridade };
-        if (!melhor || comparar(candidato, melhor) < 0) melhor = candidato;
+        const melhor = porConjunto[mascara];
+        if (!melhor || comparar(candidato, melhor) < 0) porConjunto[mascara] = candidato;
 
         for (let i = 0; i < n; i++) {
           if (!(mascara & (1 << i))) {
@@ -137,7 +146,7 @@ function resolver(paradas, matriz, saida, limite, valorDaHora) {
       }
     }
   }
-  return melhor;
+  return porConjunto;
 }
 
 /** Primeiro horário em que dá para entrar e completar a visita, ou null. */
@@ -162,7 +171,7 @@ function comparar(a, b) {
   return a.chegada - b.chegada;
 }
 
-function prepararParadas(lugares) {
+export function prepararParadas(lugares) {
   return lugares.map((l) => ({
     lugar: l,
     duracao: l.duracao,
@@ -171,7 +180,7 @@ function prepararParadas(lugares) {
   }));
 }
 
-function criarMatriz(pontos, trajetos) {
+export function criarMatriz(pontos, trajetos) {
   return pontos.map((de) =>
     pontos.map((para) => {
       if (de === para) return { minutos: 0, preco: 0 };
@@ -184,8 +193,9 @@ function criarMatriz(pontos, trajetos) {
   );
 }
 
-function formatar(melhor, paradas, matriz, valorDaHora) {
+export function formatar(melhor, paradas, matriz, valorDaHora) {
   const hotel = paradas.length;
+  const destino = hotel + 1;
   const caminhos = [];
   for (let c = melhor?.caminho; c; c = c.anterior) caminhos.unshift(c);
 
@@ -206,7 +216,7 @@ function formatar(melhor, paradas, matriz, valorDaHora) {
       saida: paraHora(c.fim),
     };
   });
-  const volta = melhor ? { ...matriz[de][hotel] } : null;
+  const volta = melhor ? { ...matriz[de][destino] } : null;
   if (volta) deslocamento += volta.minutos;
 
   const visitados = new Set(caminhos.map((c) => c.parada));

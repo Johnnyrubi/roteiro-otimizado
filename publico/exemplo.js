@@ -51,5 +51,6 @@ const montar = (nome, partida, ids) => ({
 });
 export const roteirosDeExemplo = [
   montar('Recife Antigo e centro', 'hotel-bv', ['caixa', 'sertao', 'sao-jose', 'casa-cultura']),
+  { ...montar('Recife em 2 dias', 'hotel-bv', ['caixa', 'soto', 'frevo', 'tasquinha', 'sao-jose', 'praca-bv', 'marco-zero', 'vila-amizade']), fimDeSemana: true },
   montar('Cafés e Boa Viagem', 'hotel-bv', ['soto', 'tasquinha', 'praca-bv', 'vila-amizade']),
 ];

@@ -1,4 +1,5 @@
 export { avaliarOrdem, montarRoteiro, MAX_LUGARES } from './roteiro.js';
+export { montarViagem, MAX_EXATO } from './viagem.js';
 export { precoDaCorrida, trajetoAPe, trajetosDaTabela, trajetosPorCoordenadas } from './trajetos.js';
 export { paraMinutos, paraHora } from './horario.js';
 export { criarClienteGoogle } from './google/cliente.js';
