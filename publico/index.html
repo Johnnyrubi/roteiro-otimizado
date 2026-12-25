@@ -58,6 +58,11 @@ main{display:grid;min-height:100vh}
   </div>
 </section>
 <style>
+.roteiros{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:16px}.roteiros label{flex:1 1 200px}
+select{width:100%;min-height:44px;padding:0 10px;border:1px solid var(--soft);border-radius:8px;background:var(--bg);font-size:16px}
+summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}summary::before{content:"+";width:20px}[open]>summary::before{content:"−"}
+.horas{flex:1 1 100%}.horas summary{font-size:14px}.horas .campos{margin-top:0;align-items:end}
+#config{margin-top:28px;padding:4px 16px;border-radius:12px;background:var(--zone)}#config ol{padding-left:20px;list-style:decimal}#config li,#config p{margin-bottom:10px}
 .painel{padding:20px clamp(16px,4vw,40px) 40px}
 .abas{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--zone);margin-bottom:20px}
 .abas button{border:0;background:transparent}.abas [aria-selected=true]{background:var(--ink);color:var(--bg)}
@@ -78,9 +83,16 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <button id="aba-lugares" role="tab" aria-controls="lugares" type="button">Lugares</button>
     <button id="aba-rotas" role="tab" aria-controls="rotas" type="button">Rotas</button>
   </div>
+  <div class="roteiros">
+    <label>Roteiro<select id="roteiro"></select></label>
+    <button id="novo" type="button">Novo</button>
+    <button id="duplicar" type="button">Duplicar</button>
+    <button id="apagar" type="button">Apagar</button>
+  </div>
   <p id="erro" role="alert" hidden></p>
 
   <div id="lugares" role="tabpanel" aria-labelledby="aba-lugares">
+    <label style="margin-bottom:16px">Nome do roteiro<input id="nome" type="text" maxlength="60" autocomplete="off"></label>
     <h3 id="partida"></h3>
     <div class="campos">
       <label>Data<input id="data" type="date"></label>
@@ -92,11 +104,30 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <ul id="escolhidos"></ul>
     <h2>Adicionar lugar</h2>
     <form id="busca" class="busca">
-      <input id="texto" type="search" aria-label="Nome do lugar" placeholder="Nome ou bairro" autocomplete="off">
+      <input id="texto" type="search" aria-label="Nome do lugar" placeholder="Nome do lugar ou link do Google Maps" autocomplete="off">
       <button type="submit">Buscar</button>
     </form>
+    <p id="dica" class="s" style="margin-top:8px"></p>
     <ul id="resultados" style="margin-top:12px"></ul>
     <button id="ver" class="p ir" type="button"></button>
+    <details id="config">
+      <summary id="config-titulo">Ativar a busca do Google Maps</summary>
+      <div id="sem-chave">
+        <p>Com uma chave do Google, a busca traz qualquer lugar com o horário oficial, e o mapa passa a ser o do Google.</p>
+        <ol>
+          <li>Crie a chave no <a href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noopener">Google Cloud</a>.</li>
+          <li>Ative Maps JavaScript API, Places API (New) e Routes API.</li>
+          <li>Restrinja a chave a este endereço: <b id="origem"></b></li>
+        </ol>
+        <form id="form-chave">
+          <label>Chave do Google<input id="chave" type="password" autocomplete="off" spellcheck="false"></label>
+          <label class="marca"><input id="lembrar" type="checkbox"> Lembrar neste navegador</label>
+          <p class="s">A chave fica só no seu navegador. Em computador de outra pessoa, não marque essa opção.</p>
+          <button type="submit">Ativar</button>
+        </form>
+      </div>
+      <p id="com-chave" hidden>A busca do Google está ativa neste navegador. <button id="tirar-chave" type="button">Remover chave</button></p>
+    </details>
   </div>
 <style>
 .op{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}

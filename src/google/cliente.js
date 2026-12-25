@@ -9,7 +9,8 @@ const CAMPOS_LUGAR = [
 ].join(',');
 
 /**
- * Cliente das APIs do Google. Use só no servidor: a chave não pode ir para o app.
+ * Cliente das APIs do Google. No servidor, a chave fica escondida. No navegador ela fica
+ * visível: use uma chave restrita ao endereço do site e só às APIs necessárias.
  * `uso` conta as chamadas feitas, para acompanhar o consumo da cota.
  */
 export function criarClienteGoogle({

@@ -2,14 +2,15 @@ import { montarRoteiro } from '../roteiro.js';
 import { precoDaCorrida, trajetosPorCoordenadas } from '../trajetos.js';
 import { horariosNoDia, numeroDoDia } from './horarios.js';
 
+const DURACAO_PADRAO = 60;
 // Tempo de visita, em minutos, quando o usuário não informa. São palpites iniciais.
 const DURACAO_POR_TIPO = {
   cafe: 45, coffee_shop: 45, bakery: 30, restaurant: 90, bar: 120,
   museum: 90, art_gallery: 60, cultural_center: 90, zoo: 180, aquarium: 120,
   amusement_park: 300, park: 90, beach: 180, market: 60, shopping_mall: 90,
-  church: 30, tourist_attraction: 60,
+  church: 30, plaza: 45, tourist_attraction: 60,
 };
-const DURACAO_PADRAO = 60;
+const duracaoPorTipo = (tipo) => DURACAO_POR_TIPO[tipo] ?? (tipo?.endsWith('_restaurant') ? 90 : DURACAO_PADRAO);
 const MAX_ROTAS = 3;
 
 /**
@@ -54,7 +55,7 @@ export async function lerLugares({ cliente, data, hotel, lugares, agora = new Da
       ...ponto,
       horarios,
       fonteDoHorario: fonte,
-      duracao: pedido.duracao ?? DURACAO_POR_TIPO[google.primaryType] ?? DURACAO_PADRAO,
+      duracao: pedido.duracao ?? duracaoPorTipo(google.primaryType),
       prioridade: pedido.prioridade,
     });
   }

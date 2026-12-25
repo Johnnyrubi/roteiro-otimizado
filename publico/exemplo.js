@@ -17,6 +17,13 @@ const linhas = [
   ['casa-cultura', 'Casa da Cultura', 'Santo Antônio', -8.0664, -34.8834, 'cultural_center', [...h([...UTEIS, 6], 9, 17), ...h([0], 9, 14)]],
   ['ricardo', 'Instituto Ricardo Brennand', 'Várzea', -8.0653, -34.9638, 'museum', h([0, 2, 3, 4, 5, 6], 13, 17)],
   ['oficina', 'Oficina Francisco Brennand', 'Várzea', -8.0517, -34.9766, 'museum', h([0, 2, 3, 4, 5, 6], 10, 17)],
+  ['soto', 'Soto Café', 'Pina', -8.0973, -34.8845, 'cafe', h([0, ...UTEIS, 6], 7, 20)],
+  ['tasquinha', 'Tasquinha do Tio', 'Pina', -8.0964, -34.8834, 'restaurant', [
+    ...h([0, 1, 2, 3, 4], 12, 23), ...[5, 6].map((day) => ({ open: { day, hour: 12 }, close: { day: (day + 1) % 7, hour: 0 } })),
+  ]],
+  ['praca-bv', 'Praça de Boa Viagem', 'Boa Viagem', -8.132, -34.9002, 'plaza', SEMPRE],
+  ['vila-amizade', 'Vila Amizade', 'Graças', -8.0507, -34.9, 'bakery', h([0, ...UTEIS, 6], 8, 20)],
+  ['vila-amizade-cf', 'Vila Amizade (Casa Forte)', 'Casa Forte', -8.0341, -34.9195, 'cafe', h([0, ...UTEIS, 6], 8, 20)],
   ['alto-se', 'Alto da Sé', 'Olinda', -8.0137, -34.85, 'tourist_attraction', SEMPRE],
 ];
 
@@ -33,12 +40,16 @@ export const clienteDeExemplo = {
       .filter(([, nome, bairro]) => semAcento(`${nome} ${bairro}`).includes(semAcento(texto.trim())))
       .map(([placeId, nome, endereco, , , tipo]) => ({ placeId, nome, endereco, hotel: tipo === 'lodging' }));
   },
+  tem: (id) => lugares.has(id),
   async detalhes(id) { return lugares.get(id); },
 };
 
-export const inicioDeExemplo = {
-  partida: { placeId: 'hotel-bv', nome: 'Hotel em Boa Viagem' },
-  escolhidos: ['caixa', 'sertao', 'sao-jose', 'casa-cultura'].map((placeId) => ({
-    placeId, nome: lugares.get(placeId).displayName.text,
-  })),
-};
+const montar = (nome, partida, ids) => ({
+  nome,
+  partida: { placeId: partida, nome: lugares.get(partida).displayName.text },
+  escolhidos: ids.map((placeId) => ({ placeId, nome: lugares.get(placeId).displayName.text })),
+});
+export const roteirosDeExemplo = [
+  montar('Recife Antigo e centro', 'hotel-bv', ['caixa', 'sertao', 'sao-jose', 'casa-cultura']),
+  montar('Cafés e Boa Viagem', 'hotel-bv', ['soto', 'tasquinha', 'praca-bv', 'vila-amizade']),
+];

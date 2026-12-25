@@ -37,7 +37,13 @@ const roteiro = montarRoteiro({
 
 ### Site
 
-O site é a branch `gh-pages`, com o conteúdo de `publico/` e a pasta `src/`. Ele não tem servidor, então só funciona com os dados de exemplo.
+O site é a branch `gh-pages`, com o conteúdo de `publico/` e a pasta `src/`. Ele não tem servidor. A busca de lugares funciona de três formas:
+
+- **Sem chave:** exemplos do Recife e OpenStreetMap (Nominatim, no máximo uma busca por segundo somando todos os usuários; serve para testes, não para um app com muito acesso).
+- **Link do Google Maps:** cole o endereço completo da página de um lugar. Traz nome e posição; o horário é informado à mão.
+- **Chave do Google no navegador:** em "Ativar a busca do Google Maps". Ela fica só no navegador de quem digitou. Restrinja a chave ao endereço do site e às APIs Maps JavaScript, Places (New) e Routes. Nunca coloque uma chave no código.
+
+Dá para ter vários roteiros, salvos no navegador.
 
 ### No Codespaces
 
