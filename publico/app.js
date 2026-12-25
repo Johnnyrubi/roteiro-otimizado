@@ -341,7 +341,8 @@ async function abrirRuas(chaveDoMapa) {
     desenharRuas();
   } catch (erro) {
     esconder();
-    if (!exemplo) mostrarErro(erro.message);
+    if (exemplo) $('fonte').textContent += ' O mapa com ruas não carregou nesta rede. Recarregue a página ou tente em outra conexão.';
+    else mostrarErro(erro.message);
   }
 }
 

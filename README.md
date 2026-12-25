@@ -1,5 +1,7 @@
 # roteiro-otimizado
 
+**[Abrir a tela](https://johnnyrubi.github.io/roteiro-otimizado/)** com lugares de exemplo do Recife, sem instalar nada.
+
 Monta a melhor ordem de visitas para um dia, equilibrando preço das corridas e tempo, e respeitando o horário de funcionamento de cada lugar. É um algoritmo exato, sem IA e sem dependências.
 
 ## Como usar
@@ -33,7 +35,11 @@ const roteiro = montarRoteiro({
 
 `npm run tela` sobe um servidor só para o seu computador. Sem `GOOGLE_API_KEY`, a tela usa lugares de exemplo do Recife; com a chave no `.env`, busca lugares e horários no Google. A chave fica no servidor.
 
-### Sem instalar nada
+### Site
+
+O site é a branch `gh-pages`, com o conteúdo de `publico/` e a pasta `src/`. Ele não tem servidor, então só funciona com os dados de exemplo.
+
+### No Codespaces
 
 Abra no [GitHub Codespaces](https://codespaces.new/Johnnyrubi/roteiro-otimizado/tree/mapa-com-ruas) e clique em "Create codespace". A tela inicia sozinha; se a aba não abrir, vá em "Ports" (Portas) e abra a porta 3000. Mantenha a porta privada. Quando terminar, pare o codespace em https://github.com/codespaces para não gastar a cota.
 
