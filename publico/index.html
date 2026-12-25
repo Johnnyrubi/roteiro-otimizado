@@ -28,6 +28,7 @@ a{color:inherit;font-weight:600}
 main{display:grid;min-height:100vh}
 .mapa{background:var(--sea);color:#fff;display:flex;flex-direction:column}
 .mapa h1{font-size:32px;line-height:1.05;font-weight:800;padding:20px 20px 0}
+.cabeca{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px;padding-right:20px}#ir-google{margin-top:16px;margin-left:20px;background:var(--sun);border-color:var(--sun);color:#0d2038}
 .tela{position:relative;height:clamp(240px,42vh,380px)}#mapa{display:block;width:100%;height:100%}
 #ruas{position:absolute;inset:0;isolation:isolate;color:#0d2038;visibility:hidden}.com-ruas #ruas{visibility:visible}.com-ruas #mapa{visibility:hidden}
 .com-ruas .tela{margin-block:14px}
@@ -45,7 +46,7 @@ main{display:grid;min-height:100vh}
 </style>
 <main>
 <section class="mapa" aria-label="Percurso">
-  <h1>Roteiro do dia</h1>
+  <div class="cabeca"><h1>Roteiro do dia</h1><button id="ir-google" type="button" hidden>Ativar Google Maps</button></div>
   <div class="ferramentas" id="ferramentas" hidden>
     <button id="tudo" type="button">Ver rota inteira</button>
     <button id="tracar" type="button">Traçar pelas ruas</button>
@@ -112,6 +113,7 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <button id="ver" class="p ir" type="button"></button>
     <details id="config">
       <summary id="config-titulo">Ativar a busca do Google Maps</summary>
+      <p id="no-claude" hidden>Aqui dentro do Claude o Google é bloqueado. Abra o <a href="https://johnnyrubi.github.io/roteiro-otimizado/" target="_blank" rel="noopener">site do roteiro</a> para ativar.</p>
       <div id="sem-chave">
         <p>Com uma chave do Google, a busca traz qualquer lugar com o horário oficial, e o mapa passa a ser o do Google.</p>
         <ol>
@@ -148,6 +150,6 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
   <p id="fonte" class="s" style="margin-top:24px"></p>
 </section>
 </main>
-<script type="module" src="./app.js"></script>
+<script type="module" src="./app.js?v=3"></script>
 </body>
 </html>

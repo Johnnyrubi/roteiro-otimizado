@@ -503,6 +503,12 @@ document.addEventListener('click', acionar);
 $('mapa').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acionar(e); }
 });
+$('ir-google').onclick = () => {
+  abrir('lugares');
+  $('config').open = true;
+  $('config').scrollIntoView({ block: 'start' });
+  if (!window.claude) $('chave').focus({ preventScroll: true });
+};
 $('tudo').onclick = () => ruas.verTudo();
 $('tracar').onclick = tracar;
 $('antes').onclick = () => irPara(estado.passo - 1);
@@ -596,6 +602,11 @@ async function iniciar(salvo) {
     $('com-chave').hidden = false;
   }
   exemplo = !google;
+  $('ir-google').hidden = Boolean(google);
+  if (window.claude) { // o painel do Claude bloqueia serviços externos
+    $('sem-chave').hidden = true;
+    $('no-claude').hidden = false;
+  }
   $('origem').textContent = `${location.origin}/*`;
   $('fonte').textContent = google
     ? 'Lugares e horários: Google Maps. Preços e tempos são estimativas.'
