@@ -41,7 +41,7 @@ O site é a branch `gh-pages`. Para atualizar, faça o commit e rode `./publicar
 
 - **Sem chave:** exemplos do Recife e OpenStreetMap (Nominatim, no máximo uma busca por segundo somando todos os usuários; serve para testes, não para um app com muito acesso).
 - **Link do Google Maps:** cole o endereço completo da página de um lugar. Traz nome e posição; o horário é informado à mão.
-- **Chave do Google no navegador:** em "Ativar a busca do Google Maps". Ela fica só no navegador de quem digitou. Restrinja a chave ao endereço do site e às APIs Maps JavaScript, Places (New) e Routes. Nunca coloque uma chave no código.
+- **Google Maps no site:** o botão "Ativar Google Maps" usa o servidor no Supabase (veja abaixo). Ninguém digita chave.
 
 Dá para ter vários roteiros, salvos no navegador.
 
