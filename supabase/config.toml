@@ -1,0 +1,4 @@
+# A função confere o login por conta própria, chamando o Supabase Auth.
+[functions.google]
+verify_jwt = false
+entrypoint = "./functions/google/index.js"

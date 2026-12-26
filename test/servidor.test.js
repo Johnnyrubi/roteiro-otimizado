@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { criarServico, LIMITES } from '../supabase/functions/google/servico.js';
+import { criarConta } from '../publico/conta.js';
+
+function montar(extra = {}) {
+  const feitas = [];
+  const google = {
+    buscarLugares: async (t) => { feitas.push(t); return [{ nome: t }]; },
+    detalhes: async (id) => { feitas.push(id); return { id }; },
+    tracado: async (p) => { feitas.push(p.length); return ['x']; },
+  };
+  const servico = criarServico({
+    google, chaveDoMapa: 'mapa', registrar() {},
+    usuarioDe: async (t) => (t === 'bom' ? 'u1' : null), consumir: async () => 'ok', ...extra,
+  });
+  const pedir = (c, { token = 'bom', origem = 'https://johnnyrubi.github.io', metodo = 'GET' } = {}) =>
+    servico(new Request(`https://x.supabase.co/functions/v1/google/${c}`, {
+      method: metodo, headers: { origin: origem, ...(token && { authorization: `Bearer ${token}` }) },
+    }));
+  return { pedir, feitas };
+}
+
+test('servidor: sem login ou com login inválido não consulta o Google', async () => {
+  const { pedir, feitas } = montar();
+  for (const token of ['', 'ruim']) {
+    for (const c of ['estado', 'buscar?q=praia']) assert.equal((await pedir(c, { token })).status, 401);
+  }
+  assert.deepEqual(feitas, []);
+});
+
+test('servidor: reserva a consulta com o limite certo antes de chamar o Google', async () => {
+  const reservas = [];
+  const { pedir, feitas } = montar({ consumir: async (...a) => { reservas.push(a); return 'ok'; } });
+  assert.deepEqual(await (await pedir('buscar?q=praia')).json(), [{ nome: 'praia' }]);
+  await pedir('detalhes?id=ChIJabcdefghij');
+  await pedir('tracado?pontos=-8,-34;-8.1,-34.9');
+  assert.deepEqual(reservas, [['u1', 'buscas', LIMITES.buscas], ['u1', 'detalhes', LIMITES.detalhes], ['u1', 'rotas', LIMITES.rotas]]);
+  assert.deepEqual(feitas, ['praia', 'ChIJabcdefghij', 2]);
+});
+
+test('servidor: limite atingido, falha no controle ou pedido inválido não gastam o Google', async () => {
+  for (const [consumir, status] of [
+    [async () => 'dia', 429], [async () => 'mes', 429], [async () => null, 502],
+    [async () => { throw new Error('banco'); }, 502],
+  ]) {
+    const { pedir, feitas } = montar({ consumir });
+    assert.equal((await pedir('buscar?q=praia')).status, status);
+    assert.deepEqual(feitas, []);
+  }
+  const { pedir, feitas } = montar();
+  for (const c of ['detalhes?id=../x', 'tracado?pontos=1,2', 'tracado?pontos=,;,', 'tracado?pontos=99,1;1,1']) {
+    assert.equal((await pedir(c)).status, 400, c);
+  }
+  assert.equal((await pedir('outra')).status, 404);
+  assert.deepEqual(feitas, []);
+});
+
+test('servidor: só o site do app recebe permissão de leitura e o erro não expõe detalhes', async () => {
+  const { pedir } = montar({ consumir: async () => { throw new Error('segredo'); } });
+  assert.equal((await pedir('estado', { metodo: 'OPTIONS', token: '' })).headers.get('access-control-allow-origin'), 'https://johnnyrubi.github.io');
+  assert.equal((await pedir('estado', { origem: 'https://outro.com' })).headers.get('access-control-allow-origin'), null);
+  assert.doesNotMatch(await (await pedir('buscar?q=a')).text(), /segredo/);
+});
+
+test('conta: guarda a volta do e-mail, renova uma vez só e envia o acesso', async () => {
+  const dados = new Map();
+  const guarda = { getItem: (k) => dados.get(k) ?? null, setItem: (k, v) => dados.set(k, v), removeItem: (k) => dados.delete(k) };
+  let hora = 0;
+  const chamadas = [];
+  const conta = criarConta({ url: 'https://x', chavePublica: 'p' }, {
+    guarda, agora: () => hora,
+    fetch: async (url, o) => {
+      chamadas.push([url, o.headers.Authorization]);
+      return Response.json(url.includes('/token') ? { access_token: 'b', refresh_token: 'r2', expires_in: 3600 } : { google: true });
+    },
+  });
+  assert.equal(conta.receber(''), null);
+  assert.equal(conta.entrou(), false);
+  assert.deepEqual(conta.receber('#access_token=a&refresh_token=r&expires_in=3600'), { ok: true });
+  await conta.pedir('estado');
+  assert.equal(chamadas.at(-1)[1], 'Bearer a');
+  hora = 3_590_000;
+  await Promise.all([conta.pedir('estado'), conta.pedir('estado')]);
+  assert.equal(chamadas.filter(([u]) => u.includes('/token')).length, 1);
+  assert.equal(chamadas.at(-1)[1], 'Bearer b');
+});

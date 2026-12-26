@@ -119,6 +119,14 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <details id="config">
       <summary id="config-titulo">Ativar a busca do Google Maps</summary>
       <p id="no-claude" hidden>Aqui dentro do Claude o Google é bloqueado. Abra o <a href="https://johnnyrubi.github.io/roteiro-otimizado/" target="_blank" rel="noopener">site do roteiro</a> para ativar.</p>
+      <div id="conta" hidden>
+        <form id="form-conta">
+          <label>Entrar com e-mail<input id="email" type="email" autocomplete="email" required></label>
+          <button type="submit">Receber link</button>
+          <p id="conta-aviso" class="s" role="status">Você recebe um link para entrar, sem senha.</p>
+        </form>
+        <p id="com-conta" hidden>Você entrou na sua conta. <button id="sair" type="button">Sair</button></p>
+      </div>
       <div id="sem-chave">
         <p>Com uma chave do Google, a busca traz qualquer lugar com o horário oficial, e o mapa passa a ser o do Google.</p>
         <ol>

@@ -4,6 +4,8 @@ import {
 import { buscarNoOsm, lerLinkDoMaps, resultadoDoLink } from './busca.js';
 import { clienteDeExemplo, roteirosDeExemplo } from './exemplo.js';
 import { decodificarLinha, mapaGoogle, mapaLivre, medirRuas, tracarLivre } from './mapa.js';
+import { criarConta } from './conta.js';
+import { SUPABASE } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -101,10 +103,13 @@ async function pedir(caminho) {
   return dados;
 }
 
-const clienteDoServidor = () => ({
-  buscarLugares: (texto) => pedir(`./api/buscar?${new URLSearchParams({ q: texto })}`),
-  detalhes: (id) => pedir(`./api/detalhes?${new URLSearchParams({ id })}`),
-  tracado: (pontos) => pedir(`./api/tracado?${new URLSearchParams({ pontos: pontos.map(pontoDe).join(';') })}`),
+const conta = criarConta(SUPABASE);
+const pedirLocal = (acao, parametros) => pedir(`./api/${acao}?${new URLSearchParams(parametros)}`);
+/** O mesmo cliente serve ao servidor local e ao da internet. */
+const clienteDoServidor = (pedirA) => ({
+  buscarLugares: (texto) => pedirA('buscar', { q: texto }),
+  detalhes: (id) => pedirA('detalhes', { id }),
+  tracado: (pontos) => pedirA('tracado', { pontos: pontos.map(pontoDe).join(';') }),
 });
 
 const ehDoGoogle = (id) => !clienteDeExemplo.tem(id) && !/^(osm|link)-/.test(id);
@@ -814,6 +819,20 @@ $('form-chave').onsubmit = async (e) => {
     $('erro').scrollIntoView({ block: 'center' });
   }
 };
+$('form-conta').onsubmit = async (e) => {
+  e.preventDefault();
+  const botao = e.target.querySelector('button');
+  botao.disabled = true;
+  mostrarErro('');
+  try {
+    await conta.pedirLink($('email').value.trim(), location.origin + location.pathname);
+    $('conta-aviso').textContent = 'Enviamos um link para o seu e-mail. Abra neste mesmo navegador.';
+  } catch (erro) {
+    mostrarErro(erro.message);
+    botao.disabled = false;
+  }
+};
+$('sair').onclick = () => { conta.sair(); location.reload(); };
 $('tirar-chave').onclick = () => {
   for (const onde of [localStorage, sessionStorage]) onde.removeItem(CHAVE_GOOGLE);
   location.reload();
@@ -849,11 +868,31 @@ async function iniciar(salvo) {
     const r = await fetch('./api/estado');
     const servidor = r.ok ? await r.json() : {};
     if (servidor.google) {
-      google = clienteDoServidor();
+      google = clienteDoServidor(pedirLocal);
       chaveDoMapa = servidor.chaveDoMapa;
       $('config').hidden = true;
     }
   } catch { /* página sem servidor */ }
+  let avisoDaConta = '';
+  if (!google && conta.ativa && !window.claude) {
+    const volta = conta.receber(location.hash);
+    if (volta) history.replaceState(null, '', location.pathname + location.search); // tira o acesso do endereço
+    if (volta && !volta.ok) avisoDaConta = 'O link de entrada venceu ou já foi usado. Peça outro.';
+    if (conta.entrou()) {
+      try {
+        const servidor = await conta.pedir('estado');
+        if (servidor.google) {
+          google = clienteDoServidor(conta.pedir);
+          chaveDoMapa = servidor.chaveDoMapa;
+          $('config-titulo').textContent = 'Busca do Google Maps ativa';
+          $('sem-chave').hidden = true;
+        } else avisoDaConta = 'Você entrou, mas a chave do Google ainda não foi configurada no servidor.';
+      } catch (erro) { avisoDaConta = erro.message; }
+    }
+    $('conta').hidden = false;
+    $('form-conta').hidden = conta.entrou();
+    $('com-conta').hidden = !conta.entrou();
+  }
   const chave = google ? null : lerChaveGoogle();
   if (chave) {
     google = criarClienteGoogle({ chave });
@@ -903,6 +942,7 @@ async function iniciar(salvo) {
   if (exemplo) resultados = await clienteDeExemplo.buscarLugares('');
   new ResizeObserver(desenharEsquema).observe($('mapa'));
   await atualizar();
+  if (avisoDaConta) mostrarErro(avisoDaConta);
   await abrirRuas(chaveDoMapa);
 }
 const hot = window.claude?.hot;
