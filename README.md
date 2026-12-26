@@ -164,3 +164,11 @@ O servidor usado é público, mantido pela FOSSGIS, e **não pode ficar atrás d
 - Até 12 lugares por dia. Na tela, até 30 lugares e 7 dias por viagem.
 - O tempo e o preço de um trajeto não mudam ao longo do dia (sem horário de pico).
 - Em lugar aberto 24 horas, a visita não pode atravessar a meia-noite.
+
+## Servidor no Supabase
+
+`supabase/functions/google` consulta o Google com a chave guardada no servidor. Exige login por e-mail e conta o uso na tabela `consumo`, com limites por pessoa e por mês em `servico.js`.
+
+- Segredos da função: `GOOGLE_API_KEY` (Places API (New) e Routes API) e `GOOGLE_MAPS_BROWSER_KEY` (Maps JavaScript API, restrita ao endereço do site). Cadastre no painel do Supabase, nunca no código.
+- `publico/config.js` guarda o endereço e a chave pública do projeto, que podem aparecer no navegador.
+- Com `GOOGLE_API_KEY` no `.env`, `node servidor.js` usa a chave local em vez do Supabase.
