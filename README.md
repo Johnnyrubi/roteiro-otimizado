@@ -172,3 +172,4 @@ O servidor usado é público, mantido pela FOSSGIS, e **não pode ficar atrás d
 - Segredos da função: `GOOGLE_API_KEY` (Places API (New) e Routes API) e `MAPS_KEY` (Maps JavaScript API, restrita ao endereço do site). Cadastre no painel do Supabase, nunca no código.
 - `publico/config.js` guarda o endereço e a chave pública do projeto, que podem aparecer no navegador.
 - Com `GOOGLE_API_KEY` no `.env`, `node servidor.js` usa a chave local em vez do Supabase.
+- A busca por categoria ou nome usa uma consulta `listas` (Text Search, até 20 lugares com nota e horário). Adicionar um lugar da lista não gasta leitura de `detalhes`; clicar em um ponto do mapa do Google gasta uma.

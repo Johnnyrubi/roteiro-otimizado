@@ -7,6 +7,7 @@ function montar(extra = {}) {
   const feitas = [];
   const google = {
     buscarLugares: async (t) => { feitas.push(t); return [{ nome: t }]; },
+    listar: async (t, o) => { feitas.push([t, o.dentro]); return []; },
     detalhes: async (id) => { feitas.push(id); return { id }; },
     tracado: async (p) => { feitas.push(p.length); return ['x']; },
   };
@@ -43,10 +44,11 @@ test('servidor: reserva a consulta com o limite certo antes de chamar o Google',
   const reservas = [];
   const { pedir, feitas } = montar({ consumir: async (...a) => { reservas.push(a); return 'ok'; } });
   assert.deepEqual(await (await pedir('buscar?q=praia')).json(), [{ nome: 'praia' }]);
+  await pedir('listar?q=padarias&dentro=1&area=-8.1,-34.9,-8,-34.8');
   await pedir('detalhes?id=ChIJabcdefghij');
   await pedir('tracado?pontos=-8,-34;-8.1,-34.9');
-  assert.deepEqual(reservas, [['u1', 'buscas', LIMITES.buscas], ['u1', 'detalhes', LIMITES.detalhes], ['u1', 'rotas', LIMITES.rotas]]);
-  assert.deepEqual(feitas, ['praia', 'ChIJabcdefghij', 2]);
+  assert.deepEqual(reservas, [['u1', 'buscas', LIMITES.buscas], ['u1', 'listas', LIMITES.listas], ['u1', 'detalhes', LIMITES.detalhes], ['u1', 'rotas', LIMITES.rotas]]);
+  assert.deepEqual(feitas, ['praia', ['padarias', true], 'ChIJabcdefghij', 2]);
 });
 
 test('servidor: limite atingido, falha no controle ou pedido inválido não gastam o Google', async () => {
@@ -59,7 +61,7 @@ test('servidor: limite atingido, falha no controle ou pedido inválido não gast
     assert.deepEqual(feitas, []);
   }
   const { pedir, feitas } = montar();
-  for (const c of ['detalhes?id=../x', 'tracado?pontos=1,2', 'tracado?pontos=,;,', 'tracado?pontos=99,1;1,1']) {
+  for (const c of ['listar?q=padarias', 'listar?area=0,0,1,1', 'detalhes?id=../x', 'tracado?pontos=1,2', 'tracado?pontos=,;,', 'tracado?pontos=99,1;1,1']) {
     assert.equal((await pedir(c)).status, 400, c);
   }
   assert.equal((await pedir('outra')).status, 404);

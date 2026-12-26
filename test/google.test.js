@@ -101,7 +101,7 @@ test('modo econômico: uma consulta por lugar e nenhuma rota', async () => {
   });
   assert.equal(r.roteiro.etapas.length, 2);
   assert.equal(r.tempos, 'estimados');
-  assert.deepEqual(cliente.uso, { buscas: 0, detalhes: 2, rotas: 0 });
+  assert.deepEqual(cliente.uso, { buscas: 0, listas: 0, detalhes: 2, rotas: 0 });
   const [c] = chamadas;
   assert.equal(c.headers['X-Goog-Api-Key'], 'segredo');
   assert.ok(!c.url.includes('segredo'));

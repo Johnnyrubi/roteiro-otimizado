@@ -1,6 +1,7 @@
 /**
  * Mapas com ruas. Os dois têm a mesma interface:
  *   mostrar({ pontos, trechos, passo, aoTocar }) e verTudo()
+ *   achados({ lugares: [{ id, nome, lat, lng, nota, ativo }], aoTocar }), enquadrar(pontos), ir(ponto), area()
  * trechos: [{ caminho: [{lat, lng}], pe, feito, atual }]
  */
 // Azul para carro, moto e bicicleta; verde para a pé. O trecho atual fica mais grosso.
@@ -25,6 +26,25 @@ function alfinete(i, atual, { nome, rotulo }) {
   el.append(document.createElement('i'), numero);
   if (atual) el.append(Object.assign(document.createElement('b'), { textContent: nome }));
   return el;
+}
+
+/** Etiqueta de um resultado da busca: a nota, ou um ponto se não houver. */
+function etiqueta({ nota, ativo }) {
+  const el = document.createElement('div');
+  el.className = `achado${ativo ? ' ativo' : ''}${nota ? '' : ' sem'}`;
+  if (nota) el.textContent = `★ ${nota}`;
+  return el;
+}
+
+/** Diz quando mover o mapa: a parada mudou, ou a rota mudou e ninguém está olhando resultados. */
+function criarVigia() {
+  let antes = {};
+  return ({ pontos, passo, explorando }) => {
+    const rota = pontos.map((p) => `${p.lat},${p.lng}`).join(';');
+    const mover = passo !== antes.passo || (rota !== antes.rota && !explorando);
+    antes = { passo, rota };
+    return mover;
+  };
 }
 
 /** O que enquadrar: tudo no início e no fim, senão o trecho até a parada atual. */
@@ -55,6 +75,8 @@ export async function mapaLivre(alvo) {
 
   L.control.zoom({ position: 'bottomright', zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(mapa);
   const camada = L.layerGroup().addTo(mapa);
+  const camadaDosAchados = L.layerGroup().addTo(mapa);
+  const deveMover = criarVigia();
   let ultimo = [];
   const ver = (caminho) => mapa.fitBounds(L.latLngBounds(caminho), { paddingTopLeft: [48, 130], paddingBottomRight: [56, 40], maxZoom: 17, animate: !semMovimento });
   let enquadrado = [];
@@ -63,7 +85,7 @@ export async function mapaLivre(alvo) {
     if (enquadrado.length) ver(enquadrado);
   }).observe(alvo);
   return {
-    mostrar({ pontos, trechos, passo, aoTocar }) {
+    mostrar({ pontos, trechos, passo, aoTocar, explorando }) {
       camada.clearLayers();
       for (const t of trechos) {
         L.polyline(t.caminho, { color: '#fff', weight: t.atual ? 13 : 9, opacity: 0.9 }).addTo(camada);
@@ -81,8 +103,23 @@ export async function mapaLivre(alvo) {
         }).on('click', () => aoTocar(i)).addTo(camada);
       });
       ultimo = trechos.flatMap((t) => t.caminho);
-      enquadrado = enquadrar(pontos, trechos, passo);
-      ver(enquadrado);
+      if (deveMover({ pontos, passo, explorando })) {
+        enquadrado = enquadrar(pontos, trechos, passo);
+        ver(enquadrado);
+      }
+    },
+    achados({ lugares, aoTocar }) {
+      camadaDosAchados.clearLayers();
+      for (const l of lugares) {
+        L.marker(l, { icon: L.divIcon({ html: etiqueta(l), className: '', iconSize: [0, 0] }), title: l.nome, alt: l.nome, zIndexOffset: l.ativo ? 900 : 500 })
+          .on('click', () => aoTocar(l.id)).addTo(camadaDosAchados);
+      }
+    },
+    enquadrar(pontos) { enquadrado = pontos; ver(pontos); },
+    ir(ponto) { enquadrado = []; mapa.panTo(ponto, { animate: !semMovimento }); },
+    area() {
+      const b = mapa.getBounds();
+      return { sul: b.getSouth(), oeste: b.getWest(), norte: b.getNorth(), leste: b.getEast() };
     },
     limpar() { camada.clearLayers(); ultimo = []; enquadrado = []; },
     verTudo() { enquadrado = ultimo; if (ultimo.length) ver(ultimo); },
@@ -90,7 +127,7 @@ export async function mapaLivre(alvo) {
 }
 
 /** Google Maps. A chave do navegador deve ser restrita ao seu site e a esta API. */
-export async function mapaGoogle(alvo, chave) {
+export async function mapaGoogle(alvo, chave, aoTocarLugar) {
   const parametros = new URLSearchParams({
     key: chave, loading: 'async', callback: '__mapaPronto', language: 'pt-BR', region: 'BR', v: 'weekly',
   });
@@ -109,11 +146,18 @@ export async function mapaGoogle(alvo, chave) {
   const mapa = new Mapa(alvo, {
     center: { lat: -8.063, lng: -34.871 }, zoom: 13, mapId: 'DEMO_MAP_ID',
     renderingType: 'VECTOR', colorScheme: 'FOLLOW_SYSTEM', streetViewControl: false, cameraControl: false,
-    zoomControl: true, fullscreenControl: false, clickableIcons: false,
+    zoomControl: true, fullscreenControl: false, clickableIcons: true,
     mapTypeControl: true, mapTypeControlOptions: { position: maps.ControlPosition.LEFT_BOTTOM, mapTypeIds: ['roadmap', 'hybrid'] },
     // No celular o mapa divide a rolagem com a página; na tela larga ele fica fixo ao lado.
     gestureHandling: matchMedia('(min-width:900px)').matches ? 'greedy' : 'cooperative',
   });
+  mapa.addListener('click', (e) => {
+    if (!e.placeId) return;
+    e.stop(); // no lugar do balão do Google, abre a ficha do app
+    aoTocarLugar(e.placeId);
+  });
+  const deveMover = criarVigia();
+  let etiquetas = [];
   let itens = [];
   let ultimo = [];
   let enquadrado = [];
@@ -134,7 +178,7 @@ export async function mapaGoogle(alvo, chave) {
     if (enquadrado.length) ver(enquadrado);
   }).observe(alvo);
   return {
-    mostrar({ pontos, trechos, passo, aoTocar }) {
+    mostrar({ pontos, trechos, passo, aoTocar, explorando }) {
       limpar();
       for (const t of trechos) { // borda branca, para a rota aparecer sobre qualquer rua
         itens.push(new Polyline({ map: mapa, path: t.caminho.map(({ lat, lng }) => ({ lat, lng })), strokeColor: '#fff', strokeWeight: t.atual ? 13 : 9, strokeOpacity: 0.9, zIndex: 0 }));
@@ -157,8 +201,26 @@ export async function mapaGoogle(alvo, chave) {
         itens.push(pino);
       });
       ultimo = trechos.flatMap((t) => t.caminho);
-      enquadrado = enquadrar(pontos, trechos, passo);
-      ver(enquadrado);
+      if (deveMover({ pontos, passo, explorando })) {
+        enquadrado = enquadrar(pontos, trechos, passo);
+        ver(enquadrado);
+      }
+    },
+    achados({ lugares, aoTocar }) {
+      for (const e of etiquetas) e.map = null;
+      etiquetas = lugares.map((l) => {
+        const e = new AdvancedMarkerElement({
+          map: mapa, position: { lat: l.lat, lng: l.lng }, title: l.nome, content: etiqueta(l), gmpClickable: true, zIndex: l.ativo ? 9 : 5,
+        });
+        e.addEventListener('gmp-click', () => aoTocar(l.id));
+        return e;
+      });
+    },
+    enquadrar(pontos) { enquadrado = pontos; ver(pontos); },
+    ir(ponto) { enquadrado = []; mapa.panTo(ponto); },
+    area() {
+      const b = mapa.getBounds()?.toJSON();
+      return b ? { sul: b.south, oeste: b.west, norte: b.north, leste: b.east } : null;
     },
     limpar() { limpar(); ultimo = []; enquadrado = []; },
     verTudo() { enquadrado = ultimo; if (ultimo.length) ver(ultimo); },
