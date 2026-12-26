@@ -25,7 +25,7 @@ async function consumir(usuario, tipo, limite) {
       'Content-Type': 'application/json',
       ...(secreta.startsWith('eyJ') && { Authorization: `Bearer ${secreta}` }), // formato antigo
     },
-    body: JSON.stringify({ p_usuario: usuario, p_tipo: tipo, p_max_dia: limite.dia, p_max_mes: limite.mes }),
+    body: JSON.stringify({ p_usuario: usuario, p_tipo: tipo, p_max_pessoa: limite.pessoa, p_max_dia: limite.dia, p_max_mes: limite.mes }),
     signal: tempo(),
   });
   if (!r.ok) throw new Error(`Controle de uso respondeu ${r.status}.`);

@@ -31,10 +31,13 @@ main{display:grid;min-height:100vh}
 .cabeca{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px;padding-right:20px}#ir-google{margin-top:16px;margin-left:20px;background:var(--sun);border-color:var(--sun);color:#0d2038}
 .tela{position:relative;height:clamp(240px,42vh,380px)}#mapa{display:block;width:100%;height:100%}
 #ruas{position:absolute;inset:0;isolation:isolate;color:#0d2038;visibility:hidden}.com-ruas #ruas{visibility:visible}.com-ruas #mapa{visibility:hidden}
-.com-ruas .tela{margin-block:14px}
 .ferramentas{display:flex;flex-wrap:wrap;gap:8px;padding:12px 20px 0}.ferramentas button{background:transparent;color:#fff;border-color:#ffffff80}
-.pino{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;border:3px solid #fff;background:#0a56a3;color:#fff;font:800 15px Figtree,system-ui,sans-serif;box-shadow:0 1px 5px #0007;cursor:pointer}
-.pino.casa{background:#ffcf33;color:#0d2038}.pino.atual{background:#d63c1c;color:#fff;outline:4px solid #d63c1c66}
+.pino{position:relative;width:36px;height:36px;color:#fff;font:800 15px Figtree,system-ui,sans-serif;cursor:pointer}
+.pino i{position:absolute;inset:0;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#0a56a3;border:3px solid #fff;box-shadow:-2px 3px 6px #0005}
+.pino span{position:absolute;inset:0;display:grid;place-items:center}
+.pino b{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);width:max-content;max-width:190px;padding:3px 10px;border-radius:8px;background:#0d2038;font-size:14px;line-height:1.3;text-align:center}
+.pino.casa{color:#0d2038}.pino.casa i{background:#ffcf33}.pino.atual{color:#fff}.pino.atual i{background:#d63c1c}
+.leaflet-tile-pane{filter:saturate(.75) brightness(1.04)}
 #mapa text{font:800 15px Figtree,system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
 .no{cursor:pointer}.no:focus-visible{outline:none}.no:focus-visible circle{stroke:#fff;stroke-width:4}
 #aqui{transition:transform .45s ease}
@@ -43,8 +46,18 @@ main{display:grid;min-height:100vh}
 #janela{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:2px 20px;font-size:15px}#janela b{display:inline;font-size:20px}
 .passo button{background:transparent;color:#fff;border-color:#ffffff80}
 .passo :focus-visible{outline-color:var(--sun)}
+/* Com o mapa de ruas: mapa de ponta a ponta, título e botões por cima, resumo embaixo sem cobrir os créditos. */
+.com-ruas{position:relative;background:var(--bg);color:var(--ink)}
+.com-ruas .cabeca,.com-ruas .ferramentas{position:absolute;z-index:1;left:12px;right:12px;padding:0;pointer-events:none}
+.com-ruas .cabeca{top:12px;align-items:center;flex-wrap:nowrap}.com-ruas .ferramentas{top:68px}
+.com-ruas .cabeca>*,.com-ruas .ferramentas button{pointer-events:auto;margin:0;border:0;border-radius:12px;box-shadow:0 2px 8px #0004}
+.com-ruas h1{padding:9px 12px;font-size:17px;line-height:26px;white-space:nowrap;background:var(--bg)}
+.com-ruas .ferramentas button{background:var(--bg);color:var(--ink)}.com-ruas #tracar:disabled{display:none}
+.com-ruas .tela{height:clamp(380px,62vh,560px)}
+.com-ruas .cores{padding-top:12px;justify-content:center}.com-ruas .cores span::before{border-top-color:#0a56a3}.com-ruas .cores span+span::before{border-top-color:#12833f}
+.com-ruas .passo button{color:var(--ink);border-color:var(--line)}.com-ruas .passo :focus-visible{outline-color:var(--act)}
 .passo p{text-align:center;line-height:1.3}.passo b{display:block;font-size:18px}
-@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mapa{position:sticky;top:0;height:100vh}.tela{flex:1;height:auto;min-height:0}#mapa{position:absolute;inset:0}.ferramentas{padding:14px 32px 0}.mapa h1{font-size:40px;padding:32px 32px 0}.passo{padding:0 32px 32px}}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mapa{position:sticky;top:0;height:100vh}.tela{flex:1;height:auto;min-height:0}#mapa{position:absolute;inset:0}.ferramentas{padding:14px 32px 0}.mapa:not(.com-ruas) h1{font-size:40px;padding:32px 32px 0}.passo{padding:0 32px 24px}.com-ruas .tela{height:auto}.com-ruas .cabeca,.com-ruas .ferramentas{left:20px;right:20px}.com-ruas .cabeca{top:20px}.com-ruas h1{font-size:22px;padding-inline:16px}.com-ruas .ferramentas{top:80px}}
 </style>
 <main>
 <section class="mapa" aria-label="Percurso">
@@ -117,31 +130,9 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <ul id="resultados" style="margin-top:12px"></ul>
     <button id="ver" class="p ir" type="button"></button>
     <details id="config">
-      <summary id="config-titulo">Ativar a busca do Google Maps</summary>
+      <summary>Google Maps</summary>
       <p id="no-claude" hidden>Aqui dentro do Claude o Google é bloqueado. Abra o <a href="https://johnnyrubi.github.io/roteiro-otimizado/" target="_blank" rel="noopener">site do roteiro</a> para ativar.</p>
-      <div id="conta" hidden>
-        <form id="form-conta">
-          <label>Entrar com e-mail<input id="email" type="email" autocomplete="email" required></label>
-          <button type="submit">Receber link</button>
-          <p id="conta-aviso" class="s" role="status">Você recebe um link para entrar, sem senha.</p>
-        </form>
-        <p id="com-conta" hidden>Você entrou na sua conta. <button id="sair" type="button">Sair</button></p>
-      </div>
-      <div id="sem-chave">
-        <p>Com uma chave do Google, a busca traz qualquer lugar com o horário oficial, e o mapa passa a ser o do Google.</p>
-        <ol>
-          <li>Crie a chave no <a href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noopener">Google Cloud</a>.</li>
-          <li>Ative Maps JavaScript API, Places API (New) e Routes API.</li>
-          <li>Restrinja a chave a este endereço: <b id="origem"></b></li>
-        </ol>
-        <form id="form-chave">
-          <label>Chave do Google<input id="chave" type="password" autocomplete="off" spellcheck="false"></label>
-          <label class="marca"><input id="lembrar" type="checkbox"> Lembrar neste navegador</label>
-          <p class="s">A chave fica só no seu navegador. Em computador de outra pessoa, não marque essa opção.</p>
-          <button type="submit">Ativar</button>
-        </form>
-      </div>
-      <p id="com-chave" hidden>A busca do Google está ativa neste navegador. <button id="tirar-chave" type="button">Remover chave</button></p>
+      <p id="com-google" hidden>A busca e o mapa do Google estão ativos neste navegador. <button id="desativar" type="button">Voltar ao mapa gratuito</button></p>
     </details>
   </div>
 <style>

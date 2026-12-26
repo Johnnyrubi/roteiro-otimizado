@@ -29,6 +29,16 @@ test('servidor: sem login ou com login inválido não consulta o Google', async 
   assert.deepEqual(feitas, []);
 });
 
+test('servidor: cada abertura reserva um mapa e a chave só sai com a reserva', async () => {
+  const reservas = [];
+  const { pedir } = montar({ consumir: async (_, tipo) => { reservas.push(tipo); return reservas.length > 1 ? 'mes' : 'ok'; } });
+  assert.deepEqual(await (await pedir('estado')).json(), { google: true, chaveDoMapa: 'mapa' });
+  const negado = await pedir('estado');
+  assert.equal(negado.status, 429);
+  assert.doesNotMatch(await negado.text(), /chaveDoMapa/);
+  assert.deepEqual(reservas, ['mapas', 'mapas']);
+});
+
 test('servidor: reserva a consulta com o limite certo antes de chamar o Google', async () => {
   const reservas = [];
   const { pedir, feitas } = montar({ consumir: async (...a) => { reservas.push(a); return 'ok'; } });
@@ -41,7 +51,7 @@ test('servidor: reserva a consulta com o limite certo antes de chamar o Google',
 
 test('servidor: limite atingido, falha no controle ou pedido inválido não gastam o Google', async () => {
   for (const [consumir, status] of [
-    [async () => 'dia', 429], [async () => 'mes', 429], [async () => null, 502],
+    [async () => 'pessoa', 429], [async () => 'dia', 429], [async () => 'mes', 429], [async () => null, 502],
     [async () => { throw new Error('banco'); }, 502],
   ]) {
     const { pedir, feitas } = montar({ consumir });
@@ -63,25 +73,34 @@ test('servidor: só o site do app recebe permissão de leitura e o erro não exp
   assert.doesNotMatch(await (await pedir('buscar?q=a')).text(), /segredo/);
 });
 
-test('conta: guarda a volta do e-mail, renova uma vez só e envia o acesso', async () => {
+test('conta: entra sem cadastro, reaproveita, renova uma vez e recria se a entrada sumiu', async () => {
   const dados = new Map();
   const guarda = { getItem: (k) => dados.get(k) ?? null, setItem: (k, v) => dados.set(k, v), removeItem: (k) => dados.delete(k) };
   let hora = 0;
+  let renova = true;
+  let n = 0;
   const chamadas = [];
   const conta = criarConta({ url: 'https://x', chavePublica: 'p' }, {
     guarda, agora: () => hora,
     fetch: async (url, o) => {
-      chamadas.push([url, o.headers.Authorization]);
-      return Response.json(url.includes('/token') ? { access_token: 'b', refresh_token: 'r2', expires_in: 3600 } : { google: true });
+      const caminho = url.replace('https://x/', '').split('?')[0];
+      chamadas.push(caminho);
+      if (caminho.startsWith('functions')) return Response.json({ acesso: o.headers.Authorization });
+      if (caminho.endsWith('token') && !renova) return Response.json({}, { status: 400 });
+      return Response.json({ access_token: `a${++n}`, refresh_token: 'r', expires_in: 3600 });
     },
   });
-  assert.equal(conta.receber(''), null);
+  const quantas = (fim) => chamadas.filter((c) => c.endsWith(fim)).length;
   assert.equal(conta.entrou(), false);
-  assert.deepEqual(conta.receber('#access_token=a&refresh_token=r&expires_in=3600'), { ok: true });
-  await conta.pedir('estado');
-  assert.equal(chamadas.at(-1)[1], 'Bearer a');
+  await conta.entrar();
+  assert.equal(conta.entrou(), true);
+  assert.deepEqual(await conta.pedir('estado'), { acesso: 'Bearer a1' });
+  assert.equal(quantas('signup'), 1);
   hora = 3_590_000;
   await Promise.all([conta.pedir('estado'), conta.pedir('estado')]);
-  assert.equal(chamadas.filter(([u]) => u.includes('/token')).length, 1);
-  assert.equal(chamadas.at(-1)[1], 'Bearer b');
+  assert.equal(quantas('token'), 1);
+  hora = 9_000_000;
+  renova = false;
+  assert.deepEqual(await conta.pedir('estado'), { acesso: 'Bearer a3' });
+  assert.equal(quantas('signup'), 2);
 });

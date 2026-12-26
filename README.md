@@ -167,7 +167,7 @@ O servidor usado é público, mantido pela FOSSGIS, e **não pode ficar atrás d
 
 ## Servidor no Supabase
 
-`supabase/functions/google` consulta o Google com a chave guardada no servidor. Exige login por e-mail e conta o uso na tabela `consumo`, com limites por pessoa e por mês em `servico.js`.
+`supabase/functions/google` consulta o Google com a chave guardada no servidor. O botão "Ativar Google Maps" cria um visitante anônimo no Supabase, sem cadastro (opção "Allow anonymous sign-ins"). O uso é contado na tabela `consumo`, com limites por visitante, por dia e por mês em `servico.js`.
 
 - Segredos da função: `GOOGLE_API_KEY` (Places API (New) e Routes API) e `MAPS_KEY` (Maps JavaScript API, restrita ao endereço do site). Cadastre no painel do Supabase, nunca no código.
 - `publico/config.js` guarda o endereço e a chave pública do projeto, que podem aparecer no navegador.

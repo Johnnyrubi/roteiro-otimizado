@@ -1,5 +1,5 @@
 import {
-  avaliarOrdem, criarClienteGoogle, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, precoDaCorrida, trajetoAPe, trajetosPorCoordenadas,
+  avaliarOrdem, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, precoDaCorrida, trajetoAPe, trajetosPorCoordenadas,
 } from './src/index.js';
 import { buscarNoOsm, lerLinkDoMaps, resultadoDoLink } from './busca.js';
 import { clienteDeExemplo, roteirosDeExemplo } from './exemplo.js';
@@ -42,7 +42,6 @@ const MAX_NA_VIAGEM = 30;
 const MAX_DIAS = 7;
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const TODOS_OS_DIAS = [0, 1, 2, 3, 4, 5, 6];
-const CHAVE_GOOGLE = 'chave-google';
 const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:00', fecha: '18:00' }] };
 
 const novoRoteiro = (dados) => ({
@@ -65,7 +64,7 @@ function atualizarFormato({ data, saida, volta, ordem, andar, ...antigo }) {
 let roteiros = [];
 let estado = novoRoteiro(); // o roteiro aberto; sempre um item de roteiros
 let aba = 'lugares';
-let google = null; // cliente do Google, pelo servidor ou pela chave do navegador
+let google = null; // cliente do Google, pelo servidor
 let exemplo = true; // sem Google: exemplos, OpenStreetMap e links
 const abertos = new Set(); // lugares com o horário aberto para edição
 let resultados = [];
@@ -171,8 +170,9 @@ function trajeto(de, para) {
 /** Mede pelas ruas os pares que faltam. Devolve true se há números novos. */
 async function medir() {
   // Posições do Google não vão para outros serviços de mapa.
-  if (!exemplo || !lidos?.lugares.length) return false;
-  const pontos = [...new Map([lidos.partida, lidos.fim, ...lidos.lugares].map((p) => [pontoDe(p), p])).values()];
+  if (!lidos?.lugares.length) return false;
+  const pontos = [...new Map([lidos.partida, lidos.fim, ...lidos.lugares]
+    .filter((p) => !ehDoGoogle(p.id)).map((p) => [pontoDe(p), p])).values()];
   const falta = pontos.some((a) => pontos.some((b) => a !== b && !medidos.has(chaveDoTracado(a, b))));
   if (!falta) { medicao = 'pronta'; return false; }
   if (Date.now() < tentarDepoisDe) { medicao = 'falhou'; return false; }
@@ -452,7 +452,8 @@ function desenharRotas() {
   const cabecalho = `<div class="op">${opcoes}${minha}</div>${abas}
     <div class="topo"><h2>${varios ? rotulo(estado.dias[estado.dia].data) : 'Paradas'}</h2>${estado.plano ? '<button type="button" data-a="otimizar">Otimizar de novo</button>' : ''}${desfazer}</div>`;
   const doDia = roteiroDoDia();
-  const origem = !exemplo ? 'Distâncias estimadas em linha reta, sem considerar o sentido das ruas.' : {
+  const temGoogle = [lidos.partida, lidos.fim, ...lidos.lugares].some((p) => ehDoGoogle(p.id));
+  const origem = temGoogle ? 'As distâncias de lugares vindos do Google são estimadas em linha reta, sem considerar o sentido das ruas.' : {
     pendente: '', medindo: 'Medindo as distâncias pelas ruas…',
     pronta: 'De carro, distâncias pelas ruas, respeitando mão e contramão. A pé, linha reta com 30% a mais, a 4,5 km/h. Moto e bicicleta são estimadas a partir do carro. Rotas: OSRM, dados © colaboradores do OpenStreetMap.',
     falhou: 'Distâncias estimadas em linha reta: o serviço de rotas não respondeu nesta rede.',
@@ -566,7 +567,11 @@ function desenharMapa() {
 const pontoDe = ({ lat, lng }) => `${lat},${lng}`;
 const chaveDoTracado = (de, para) => `${pontoDe(de)}>${pontoDe(para)}`;
 
+const tentadas = new Set(); // rotas que o app já tentou traçar sozinho
+let esperaDoTracado;
+
 function desenharRuas() {
+  clearTimeout(esperaDoTracado);
   if (!ruas) return;
   const doDia = roteiroDoDia();
   $('tudo').disabled = !doDia;
@@ -584,20 +589,24 @@ function desenharRuas() {
   });
   $('tracar').disabled = !trechos.some((t) => t.falta);
   ruas.mostrar({ pontos: semVoltaRepetida(pontos), trechos, passo: estado.passo, aoTocar: irPara });
+  const rota = pontos.map(pontoDe).join(';');
+  if (!exemplo && !$('tracar').disabled && !tentadas.has(rota)) { // espera a pessoa parar de mexer
+    esperaDoTracado = setTimeout(() => { tentadas.add(rota); tracar({ avisar: false }); }, 900);
+  }
 }
 
-/** Busca o caminho pelas ruas. Só ao pedir, porque com o Google gasta uma consulta. */
-async function tracar() {
+/** Busca o caminho pelas ruas. Com o Google é automático, uma vez por rota. */
+async function tracar({ avisar = true } = {}) {
   const pontos = pontosDaRota();
   $('tracar').disabled = true;
-  mostrarErro('');
+  if (avisar) mostrarErro('');
   try {
     let linhas;
     if (exemplo) linhas = await tracarLivre(pontos);
     else linhas = (await google.tracado(pontos)).map(decodificarLinha);
     linhas.forEach((l, i) => { if (l.length > 1) tracados.set(chaveDoTracado(pontos[i], pontos[i + 1]), l); });
   } catch (erro) {
-    mostrarErro(erro.message);
+    if (avisar) mostrarErro(erro.message);
   }
   desenharRuas();
 }
@@ -737,14 +746,28 @@ document.addEventListener('click', acionar);
 $('mapa').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acionar(e); }
 });
-$('ir-google').onclick = () => {
-  abrir('lugares');
-  $('config').open = true;
-  $('config').scrollIntoView({ block: 'start' });
-  if (!window.claude) $('chave').focus({ preventScroll: true });
+$('ir-google').onclick = async () => {
+  if (window.claude || !conta.ativa) {
+    abrir('lugares');
+    $('config').open = true;
+    $('config').scrollIntoView({ block: 'start' });
+    return;
+  }
+  const botao = $('ir-google');
+  botao.disabled = true;
+  botao.textContent = 'Conectando…';
+  mostrarErro('');
+  try {
+    await conta.entrar();
+    location.reload();
+  } catch (erro) {
+    mostrarErro(erro.message);
+    botao.disabled = false;
+    botao.textContent = 'Ativar Google Maps';
+  }
 };
 $('tudo').onclick = () => ruas.verTudo();
-$('tracar').onclick = tracar;
+$('tracar').onclick = () => tracar();
 $('antes').onclick = () => irPara(estado.passo - 1);
 $('depois').onclick = () => irPara(estado.passo + 1);
 const abrir = (nome) => { aba = nome; desenhar(); };
@@ -805,38 +828,7 @@ $('escolhidos').addEventListener('change', (e) => {
   const { placeId } = estado.escolhidos[editor.dataset.i];
   mudar({ escolhidos: editar(placeId, { horario: { semana, periodos: periodos.filter((p) => p.abre) }, suposto: false }) });
 });
-$('form-chave').onsubmit = async (e) => {
-  e.preventDefault();
-  const chave = $('chave').value.trim();
-  if (!chave) return;
-  mostrarErro('');
-  try {
-    await criarClienteGoogle({ chave }).buscarLugares('Recife'); // confere a chave com uma consulta
-    ($('lembrar').checked ? localStorage : sessionStorage).setItem(CHAVE_GOOGLE, chave);
-    location.reload();
-  } catch (erro) {
-    mostrarErro(`A chave não funcionou. ${erro.message}`);
-    $('erro').scrollIntoView({ block: 'center' });
-  }
-};
-$('form-conta').onsubmit = async (e) => {
-  e.preventDefault();
-  const botao = e.target.querySelector('button');
-  botao.disabled = true;
-  mostrarErro('');
-  try {
-    await conta.pedirLink($('email').value.trim(), location.origin + location.pathname);
-    $('conta-aviso').textContent = 'Enviamos um link para o seu e-mail. Abra neste mesmo navegador.';
-  } catch (erro) {
-    mostrarErro(erro.message);
-    botao.disabled = false;
-  }
-};
-$('sair').onclick = () => { conta.sair(); location.reload(); };
-$('tirar-chave').onclick = () => {
-  for (const onde of [localStorage, sessionStorage]) onde.removeItem(CHAVE_GOOGLE);
-  location.reload();
-};
+$('desativar').onclick = () => { conta.sair(); location.reload(); };
 $('transito').onchange = (e) => mudar({ transito: Number(e.target.value) });
 $('transporte').onchange = (e) => acoes.tudo(0, e.target.value);
 $('busca').onsubmit = async (e) => {
@@ -858,9 +850,6 @@ $('busca').onsubmit = async (e) => {
 function lerGuardado(chave) {
   try { return JSON.parse(localStorage.getItem(chave)); } catch { return null; }
 }
-function lerChaveGoogle() {
-  try { return sessionStorage.getItem(CHAVE_GOOGLE) ?? localStorage.getItem(CHAVE_GOOGLE); } catch { return null; }
-}
 
 async function iniciar(salvo) {
   let chaveDoMapa = null;
@@ -874,40 +863,20 @@ async function iniciar(salvo) {
     }
   } catch { /* página sem servidor */ }
   let avisoDaConta = '';
-  if (!google && conta.ativa && !window.claude) {
-    const volta = conta.receber(location.hash);
-    if (volta) history.replaceState(null, '', location.pathname + location.search); // tira o acesso do endereço
-    if (volta && !volta.ok) avisoDaConta = 'O link de entrada venceu ou já foi usado. Peça outro.';
-    if (conta.entrou()) {
-      try {
-        const servidor = await conta.pedir('estado');
-        if (servidor.google) {
-          google = clienteDoServidor(conta.pedir);
-          chaveDoMapa = servidor.chaveDoMapa;
-          $('config-titulo').textContent = 'Busca do Google Maps ativa';
-          $('sem-chave').hidden = true;
-        } else avisoDaConta = 'Você entrou, mas a chave do Google ainda não foi configurada no servidor.';
-      } catch (erro) { avisoDaConta = erro.message; }
-    }
-    $('conta').hidden = false;
-    $('form-conta').hidden = conta.entrou();
-    $('com-conta').hidden = !conta.entrou();
+  if (!google && conta.ativa && conta.entrou() && !window.claude) {
+    try {
+      ({ chaveDoMapa } = await conta.pedir('estado'));
+      google = clienteDoServidor(conta.pedir);
+    } catch (erro) { avisoDaConta = `${erro.message} Por enquanto, o app usa o mapa gratuito.`; }
+    $('com-google').hidden = false;
   }
-  const chave = google ? null : lerChaveGoogle();
-  if (chave) {
-    google = criarClienteGoogle({ chave });
-    chaveDoMapa = chave;
-    $('config-titulo').textContent = 'Busca do Google Maps ativa';
-    $('sem-chave').hidden = true;
-    $('com-chave').hidden = false;
-  }
+  try { // chaves digitadas em versões antigas não são mais usadas
+    for (const onde of [localStorage, sessionStorage]) onde.removeItem('chave-google');
+  } catch { /* sem armazenamento */ }
   exemplo = !google;
   $('ir-google').hidden = Boolean(google);
-  if (window.claude) { // o painel do Claude bloqueia serviços externos
-    $('sem-chave').hidden = true;
-    $('no-claude').hidden = false;
-  }
-  $('origem').textContent = `${location.origin}/*`;
+  $('no-claude').hidden = !window.claude;
+  $('config').hidden = !window.claude && $('com-google').hidden;
   $('fonte').textContent = google
     ? 'Lugares e horários: Google Maps. Preços e tempos são estimativas.'
     : 'Exemplos do Recife com horários aproximados. Demais lugares: © colaboradores do OpenStreetMap. Preços e tempos são estimativas. O mapa é esquemático.';

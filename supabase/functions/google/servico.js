@@ -1,8 +1,10 @@
-// Limites abaixo da cota gratuita do Google (10.000 buscas, 1.000 detalhes, 10.000 rotas por mês).
+// Limites por visitante e do app inteiro. Os mensais ficam abaixo da cota gratuita do
+// Google: 10.000 buscas, 1.000 detalhes, 10.000 rotas e 10.000 mapas.
 export const LIMITES = {
-  buscas: { dia: 60, mes: 9000 },
-  detalhes: { dia: 60, mes: 900 },
-  rotas: { dia: 20, mes: 9000 },
+  buscas: { pessoa: 60, dia: 600, mes: 9000 },
+  detalhes: { pessoa: 60, dia: 150, mes: 900 },
+  rotas: { pessoa: 40, dia: 400, mes: 9000 },
+  mapas: { pessoa: 30, dia: 400, mes: 9000 },
 };
 export const ORIGENS = ['https://johnnyrubi.github.io', 'http://localhost:3000'];
 const MAX_PONTOS = 12;
@@ -21,7 +23,7 @@ function lerPontos(texto) {
 /**
  * Atende os pedidos do site.
  * `usuarioDe(token)` devolve o id da pessoa ou null; `consumir(usuario, tipo, limite)`
- * devolve 'ok', 'dia' ou 'mes'.
+ * devolve 'ok', 'pessoa', 'dia' ou 'mes'.
  */
 export function criarServico({ google, chaveDoMapa, usuarioDe, consumir, registrar = console.error }) {
   return async (req) => {
@@ -43,16 +45,18 @@ export function criarServico({ google, chaveDoMapa, usuarioDe, consumir, registr
     try {
       const token = /^Bearer (\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1];
       const usuario = token && await usuarioDe(token);
-      if (!usuario) return json(401, { erro: 'Entre na sua conta para usar o Google Maps.' });
+      if (!usuario) return json(401, { erro: 'Ative o Google Maps para usar esta busca.' });
 
       const url = new URL(req.url);
       const acao = url.pathname.split('/').filter(Boolean).at(-1);
-      if (acao === 'estado') return json(200, { google: Boolean(google), chaveDoMapa: google ? chaveDoMapa || null : null });
-      if (!google) return json(503, { erro: 'A chave do Google ainda não foi configurada.' });
+      if (!google || !chaveDoMapa) return json(503, { erro: 'O Google Maps ainda não foi configurado.' });
 
       let tipo;
       let consultar;
-      if (acao === 'buscar') {
+      if (acao === 'estado') { // cada abertura da página carrega um mapa
+        tipo = 'mapas';
+        consultar = () => ({ google: true, chaveDoMapa });
+      } else if (acao === 'buscar') {
         const texto = (url.searchParams.get('q') ?? '').trim().slice(0, 120);
         if (!texto) return json(200, []);
         tipo = 'buscas';
@@ -72,7 +76,8 @@ export function criarServico({ google, chaveDoMapa, usuarioDe, consumir, registr
       }
 
       const reserva = await consumir(usuario, tipo, LIMITES[tipo]);
-      if (reserva === 'dia') return json(429, { erro: 'Você chegou ao limite de hoje. Tente amanhã.' });
+      if (reserva === 'pessoa') return json(429, { erro: 'Você chegou ao limite de hoje do Google Maps. Tente amanhã.' });
+      if (reserva === 'dia') return json(429, { erro: 'O app chegou ao limite de hoje no Google. Tente amanhã.' });
       if (reserva === 'mes') return json(429, { erro: 'O app chegou ao limite do mês no Google.' });
       if (reserva !== 'ok') throw new Error('Reserva de consulta inválida.');
       return json(200, await consultar());
