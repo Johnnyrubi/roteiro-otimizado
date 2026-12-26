@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lerHorarioOsm, lerLinkDoMaps } from '../publico/busca.js';
+import { lerTabela } from '../publico/mapa.js';
 import { horariosNoDia } from '../src/index.js';
 
 const em = (texto, data) => horariosNoDia({ regularOpeningHours: { periods: lerHorarioOsm(texto) } }, data, new Date('2026-12-25T12:00:00Z')).horarios;
@@ -26,4 +27,12 @@ test('link do Google Maps', () => {
   assert.deepEqual(lerLinkDoMaps('https://www.google.com.br/maps/@-8.1,-34.9,15z'), { incompleto: true });
   assert.equal(lerLinkDoMaps('Tasquinha do Tio'), null);
   assert.equal(lerLinkDoMaps('https://google.com.evil.example/maps/place/X/@1.0,2.0'), null);
+});
+
+test('tabela de distâncias mantém ida e volta diferentes', () => {
+  const t = lerTabela({ code: 'Ok', distances: [[0, 2741.7], [1455.3, 0]], durations: [[0, 326.1], [234.6, 0]] });
+  assert.equal(t[0][1].km, 2.7417);
+  assert.equal(t[1][0].km, 1.4553);
+  assert.equal(lerTabela({ code: 'Ok', distances: [[0, null], [1, 0]], durations: [[0, 5], [1, 0]] })[0][1], null);
+  assert.equal(lerTabela({ code: 'TooBig' }), null);
 });

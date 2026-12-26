@@ -1,9 +1,9 @@
 import {
-  avaliarOrdem, criarClienteGoogle, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, trajetoAPe, trajetosPorCoordenadas,
+  avaliarOrdem, criarClienteGoogle, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, precoDaCorrida, trajetoAPe, trajetosPorCoordenadas,
 } from './src/index.js';
 import { buscarNoOsm, lerLinkDoMaps, resultadoDoLink } from './busca.js';
 import { clienteDeExemplo, roteirosDeExemplo } from './exemplo.js';
-import { decodificarLinha, mapaGoogle, mapaLivre, tracarLivre } from './mapa.js';
+import { decodificarLinha, mapaGoogle, mapaLivre, medirRuas, tracarLivre } from './mapa.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -16,6 +16,7 @@ const PRIORIDADES = [
   { nome: 'Mais rápida', valorDaHora: 120 },
 ];
 const MINUTOS_A_PE = 15;
+const TRANSITO_NORMAL = 1.4; // a estimativa em linha reta já supõe este trânsito
 const CHAVE = 'roteiros';
 const CHAVE_ANTIGA = 'roteiro-exemplo';
 const MAX_NA_VIAGEM = 30;
@@ -28,7 +29,7 @@ const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:
 const novoRoteiro = (dados) => ({
   id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, nome: 'Novo roteiro',
   partida: null, chegada: null, escolhidos: [], dias: [{ data: proximoPasseio(), saida: '09:00', volta: '22:00' }], dia: 0,
-  maxPorDia: 4, andar: true, prioridade: 1, plano: null, modos: {}, passo: 0, ...dados,
+  maxPorDia: 4, andar: true, transito: 1.4, prioridade: 1, plano: null, modos: {}, passo: 0, ...dados,
 });
 /** Converte roteiros guardados pela versão de um dia só. */
 function atualizarFormato({ data, saida, volta, ordem, ...antigo }) {
@@ -55,6 +56,9 @@ let atual = null; // rota em exibição
 let versao = 0;
 let ruas = null; // mapa com ruas; sem ele, vale o desenho esquemático
 const tracados = new Map(); // caminhos pelas ruas já buscados, por trecho
+const medidos = new Map(); // distância e tempo pelas ruas, por par de pontos
+let medicao = 'pendente'; // pendente, medindo, pronta ou falhou
+let tentarDepoisDe = 0;
 
 /** Amanhã, ou terça se amanhã for segunda, quando muitos museus fecham. */
 function proximoPasseio() {
@@ -123,9 +127,40 @@ const chaveDoTrecho = (de, para) => `${de.id}>${para.id}`;
 const deCarro = trajetosPorCoordenadas();
 
 function trajeto(de, para) {
-  const pe = trajetoAPe(de, para);
+  const medido = medidos.get(chaveDoTracado(de, para));
+  const pe = medido?.pe ? { minutos: Math.ceil(medido.pe.minutos), km: medido.pe.km, preco: 0 } : trajetoAPe(de, para);
   const modo = estado.modos[chaveDoTrecho(de, para)] ?? (estado.andar && pe.minutos <= MINUTOS_A_PE ? 'pe' : 'carro');
-  return modo === 'pe' ? { ...pe, modo } : { ...deCarro(de, para), modo };
+  if (modo === 'pe') return { ...pe, modo };
+  if (medido?.carro) {
+    const { km } = medido.carro;
+    const minutos = Math.ceil(medido.carro.minutos * estado.transito);
+    return { minutos, km, preco: precoDaCorrida(km, minutos), modo };
+  }
+  const { minutos, preco } = deCarro(de, para);
+  return { minutos: Math.ceil((minutos * estado.transito) / TRANSITO_NORMAL), preco, modo };
+}
+
+/** Mede pelas ruas os pares que faltam. Devolve true se há números novos. */
+async function medir() {
+  // Posições do Google não vão para outros serviços de mapa.
+  if (!exemplo || !lidos?.lugares.length) return false;
+  const pontos = [...new Map([lidos.partida, lidos.fim, ...lidos.lugares].map((p) => [pontoDe(p), p])).values()];
+  const falta = pontos.some((a) => pontos.some((b) => a !== b && !medidos.has(chaveDoTracado(a, b))));
+  if (!falta) { medicao = 'pronta'; return false; }
+  if (Date.now() < tentarDepoisDe) { medicao = 'falhou'; return false; }
+  medicao = 'medindo';
+  desenhar();
+  const { carro, pe } = await medirRuas(pontos);
+  if (!carro) { // sem resposta: espera um pouco antes de insistir
+    tentarDepoisDe = Date.now() + 60_000;
+    medicao = 'falhou';
+    return true;
+  }
+  pontos.forEach((a, i) => pontos.forEach((b, j) => {
+    if (i !== j) medidos.set(chaveDoTracado(a, b), { carro: carro[i][j], pe: pe?.[i][j] ?? null });
+  }));
+  medicao = 'pronta';
+  return true;
 }
 
 /** Lê os lugares e refaz as rotas. Só o último pedido vale. */
@@ -147,6 +182,10 @@ async function atualizar() {
     mostrarErro(erro.message);
   }
   desenhar();
+  if (await medir() && minha === versao) {
+    calcular();
+    desenhar();
+  }
 }
 
 /** Lê os lugares em cada dia da viagem. */
@@ -268,6 +307,7 @@ function desenhar() {
   $('campo-maximo').hidden = estado.dias.length < 2;
   $('mais-dia').disabled = estado.dias.length >= MAX_DIAS;
   $('andar').checked = estado.andar;
+  $('transito').value = estado.transito;
   desenharLugares();
   desenharRotas();
   desenharMapa();
@@ -362,7 +402,12 @@ function desenharRotas() {
   const cabecalho = `<div class="op">${opcoes}${minha}</div>${abas}
     <div class="topo"><h2>${varios ? rotulo(estado.dias[estado.dia].data) : 'Paradas'}</h2>${estado.plano ? '<button type="button" data-a="otimizar">Otimizar de novo</button>' : ''}${desfazer}</div>`;
   const doDia = roteiroDoDia();
-  const rodape = `${listaFora}${atual.exato ? '' : '<p class="s" style="margin-top:16px">Com mais de 12 lugares, a divisão em dias é aproximada e pode não ser a melhor possível.</p>'}${lidos.avisos && !exemplo ? '<p class="s" style="margin-top:16px">Há lugares com o horário da semana normal. Confirme se a data for feriado.</p>' : ''}`;
+  const origem = !exemplo ? 'Distâncias estimadas em linha reta, sem considerar o sentido das ruas.' : {
+    pendente: '', medindo: 'Medindo as distâncias pelas ruas…',
+    pronta: 'Distâncias pelas ruas, respeitando mão e contramão. Rotas: OSRM, dados © colaboradores do OpenStreetMap.',
+    falhou: 'Distâncias estimadas em linha reta: o serviço de rotas não respondeu nesta rede.',
+  }[medicao];
+  const rodape = `<p class="s" id="origem-distancia" style="margin-top:16px">${origem}</p>${listaFora}${atual.exato ? '' : '<p class="s" style="margin-top:16px">Com mais de 12 lugares, a divisão em dias é aproximada e pode não ser a melhor possível.</p>'}${lidos.avisos && !exemplo ? '<p class="s" style="margin-top:16px">Há lugares com o horário da semana normal. Confirme se a data for feriado.</p>' : ''}`;
   if (!doDia) {
     alvo.innerHTML = `${cabecalho}<p>Dia livre: nenhum lugar ficou aqui. Para trazer um, escolha este dia no lugar, na aba Lugares.</p>${rodape}`;
     return;
@@ -373,7 +418,7 @@ function desenharRotas() {
     const para = pontos[i + 1];
     const pe = corrida.modo === 'pe';
     const botao = (modo, texto) => `<button type="button" data-a="modo-${modo}-${i}" aria-pressed="${corrida.modo === modo}">${texto}</button>`;
-    return `<li class="trecho ${pe ? 'pe' : ''}">${pe ? 'A pé' : 'De carro'}, ${tempo(corrida.minutos)}${pe ? '' : `, cerca de ${reais(corrida.preco)}`}
+    return `<li class="trecho ${pe ? 'pe' : ''}">${pe ? 'A pé' : 'De carro'}, ${tempo(corrida.minutos)}${corrida.km ? `, ${corrida.km.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km` : ''}${pe ? '' : `, cerca de ${reais(corrida.preco)}`}
       <div class="acoes">${botao('carro', 'Carro')}${botao('pe', 'A pé')}</div>
       <a href="${esc(linkMaps(para, pe))}" target="_blank" rel="noopener">Abrir no Google Maps</a>${pe ? '' : `<a href="${esc(linkUber(para))}" target="_blank" rel="noopener">Pedir Uber</a>`}</li>`;
   };
@@ -715,6 +760,7 @@ $('tirar-chave').onclick = () => {
   for (const onde of [localStorage, sessionStorage]) onde.removeItem(CHAVE_GOOGLE);
   location.reload();
 };
+$('transito').onchange = (e) => mudar({ transito: Number(e.target.value) });
 $('andar').onchange = (e) => mudar({ andar: e.target.checked });
 $('busca').onsubmit = async (e) => {
   e.preventDefault();

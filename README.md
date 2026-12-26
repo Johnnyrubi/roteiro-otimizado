@@ -153,6 +153,12 @@ Em cada lugar, `horarios` aceita mais de um período (fecha para almoço) e fech
 - `trajetosDaTabela(linhas)` usa valores informados por você.
 - Para usar uma API de rotas, busque os dados antes e passe uma função `(de, para) => ({ minutos, preco })`.
 
+### Distância pelas ruas na tela
+
+Sem chave do Google, a tela mede todos os pares de lugares no OSRM, com dados do OpenStreetMap: uma consulta de carro, que respeita mão e contramão, e uma a pé. O tempo de carro é sem trânsito e é multiplicado pela opção "Trânsito" (1, 1,4 ou 2, valores escolhidos à mão). Se o serviço não responder, volta à estimativa em linha reta e avisa.
+
+Os servidores usados são públicos, mantidos pela FOSSGIS, e **não podem ficar atrás de cobrança**. Para um app pago, hospede o OSRM ou contrate um provedor. No modo Google, a tela ainda usa a linha reta.
+
 ## Limites
 
 - Até 12 lugares por dia. Na tela, até 30 lugares e 7 dias por viagem.

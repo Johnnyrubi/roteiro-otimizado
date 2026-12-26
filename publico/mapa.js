@@ -153,6 +153,34 @@ export async function tracarLivre(pontos) {
   return dados.routes[0].legs.map((l) => l.steps.flatMap((s) => s.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }))));
 }
 
+const TABELAS = {
+  carro: 'https://router.project-osrm.org/table/v1/driving/',
+  pe: 'https://routing.openstreetmap.de/routed-foot/table/v1/foot/',
+};
+
+/**
+ * Mede distância e tempo entre todos os pontos, na ida e na volta. De carro,
+ * respeita o sentido das ruas; o tempo é sem trânsito. Uma consulta por modo.
+ * Devolve { carro, pe }, cada um uma matriz de { km, minutos } ou null se falhou.
+ * Servidores públicos: só para uso leve e sem cobrança.
+ */
+export async function medirRuas(pontos) {
+  const lista = pontos.map((p) => `${p.lng},${p.lat}`).join(';');
+  const medir = async (modo) => {
+    const r = await fetch(`${TABELAS[modo]}${lista}?annotations=duration,distance`, { signal: AbortSignal.timeout(12_000) });
+    return r.ok ? lerTabela(await r.json()) : null;
+  };
+  const [carro, pe] = await Promise.all(['carro', 'pe'].map((m) => medir(m).catch(() => null)));
+  return { carro, pe };
+}
+
+/** Converte a resposta do OSRM. Pares sem caminho viram null. */
+export function lerTabela({ code, distances, durations }) {
+  if (code !== 'Ok' || !distances || !durations) return null;
+  return distances.map((linha, i) => linha.map((metros, j) => (metros === null || durations[i][j] === null
+    ? null : { km: metros / 1000, minutos: durations[i][j] / 60 })));
+}
+
 /** Decodifica o formato compacto de linhas do Google. */
 export function decodificarLinha(texto) {
   const pontos = [];

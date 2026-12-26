@@ -101,6 +101,7 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <div class="acoes" style="margin:0 0 12px"><button id="mais-dia" type="button">Adicionar dia</button>
       <label id="campo-maximo" class="marca">Até <input id="maximo" type="number" min="1" max="12" inputmode="numeric" style="width:72px"> lugares por dia</label></div>
     <label class="marca"><input id="andar" type="checkbox"> Ir a pé em trechos de até 15 minutos</label>
+    <label style="max-width:320px">Trânsito<select id="transito"><option value="1">Livre</option><option value="1.4">Normal (40% mais lento)</option><option value="2">Pesado (o dobro do tempo)</option></select></label>
     <h2>Vou visitar</h2>
     <ul id="escolhidos"></ul>
     <h2>Adicionar lugar</h2>
@@ -155,6 +156,6 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
   <p id="fonte" class="s" style="margin-top:24px"></p>
 </section>
 </main>
-<script type="module" src="./app.js?v=4"></script>
+<script type="module" src="./app.js?v=5"></script>
 </body>
 </html>
