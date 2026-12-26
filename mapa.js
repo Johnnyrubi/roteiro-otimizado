@@ -153,25 +153,23 @@ export async function tracarLivre(pontos) {
   return dados.routes[0].legs.map((l) => l.steps.flatMap((s) => s.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }))));
 }
 
-const TABELAS = {
-  carro: 'https://router.project-osrm.org/table/v1/driving/',
-  pe: 'https://routing.openstreetmap.de/routed-foot/table/v1/foot/',
-};
-
 /**
- * Mede distância e tempo entre todos os pontos, na ida e na volta. De carro,
- * respeita o sentido das ruas; o tempo é sem trânsito. Uma consulta por modo.
- * Devolve { carro, pe }, cada um uma matriz de { km, minutos } ou null se falhou.
- * Servidores públicos: só para uso leve e sem cobrança.
+ * Mede de carro a distância e o tempo entre todos os pontos, na ida e na volta,
+ * respeitando o sentido das ruas; o tempo é sem trânsito. Uma única consulta.
+ * Devolve uma matriz de { km, minutos }, ou null se o serviço não respondeu.
+ * Servidor público: só para uso leve e sem cobrança.
+ *
+ * O perfil a pé do mesmo serviço foi testado e descartado: prende pontos à beira
+ * do cais em caminhos internos e criou uma volta de 1 km entre vizinhos.
  */
 export async function medirRuas(pontos) {
   const lista = pontos.map((p) => `${p.lng},${p.lat}`).join(';');
-  const medir = async (modo) => {
-    const r = await fetch(`${TABELAS[modo]}${lista}?annotations=duration,distance`, { signal: AbortSignal.timeout(12_000) });
+  try {
+    const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${lista}?annotations=duration,distance`, { signal: AbortSignal.timeout(12_000) });
     return r.ok ? lerTabela(await r.json()) : null;
-  };
-  const [carro, pe] = await Promise.all(['carro', 'pe'].map((m) => medir(m).catch(() => null)));
-  return { carro, pe };
+  } catch {
+    return null;
+  }
 }
 
 /** Converte a resposta do OSRM. Pares sem caminho viram null. */
