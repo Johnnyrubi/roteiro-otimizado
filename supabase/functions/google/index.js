@@ -35,7 +35,7 @@ async function consumir(usuario, tipo, limite) {
 const chave = env('GOOGLE_API_KEY');
 Deno.serve(criarServico({
   google: chave ? criarClienteGoogle({ chave }) : null,
-  chaveDoMapa: env('GOOGLE_MAPS_BROWSER_KEY'),
+  chaveDoMapa: env('MAPS_KEY'),
   usuarioDe,
   consumir,
 }));
