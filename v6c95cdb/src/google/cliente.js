@@ -6,7 +6,10 @@ const CAMPOS_LUGAR = [
   'id', 'displayName', 'formattedAddress', 'location', 'primaryType', 'businessStatus',
   'utcOffsetMinutes', 'regularOpeningHours.periods',
   'currentOpeningHours.periods', 'currentOpeningHours.specialDays',
-].join(',');
+  // Mesma faixa de cobrança do horário (Enterprise): não encarecem a consulta.
+  'rating', 'userRatingCount', 'priceLevel', 'websiteUri', 'nationalPhoneNumber',
+  'googleMapsUri', 'primaryTypeDisplayName',
+];
 
 /**
  * Cliente das APIs do Google. No servidor, a chave fica escondida. No navegador ela fica
@@ -21,7 +24,7 @@ export function criarClienteGoogle({
   tempoLimiteMs = 10_000,
 } = {}) {
   if (!chave) throw new Error('Informe a chave da API do Google (GOOGLE_API_KEY).');
-  const uso = { buscas: 0, detalhes: 0, rotas: 0 };
+  const uso = { buscas: 0, listas: 0, detalhes: 0, rotas: 0 };
 
   async function chamar(tipo, url, campos, corpo) {
     uso[tipo]++;
@@ -87,10 +90,26 @@ export function criarClienteGoogle({
         }));
     },
 
-    /** Endereço, localização e horários de um lugar. */
+    /**
+     * Até 20 lugares por texto ou categoria ("padarias"), já com nota e horários.
+     * area: { sul, oeste, norte, leste }. Com `dentro`, só o que está na área; sem, dá preferência a ela.
+     */
+    async listar(texto, { area, dentro = false } = {}) {
+      if (!texto?.trim()) return [];
+      const rectangle = area && {
+        low: { latitude: area.sul, longitude: area.oeste }, high: { latitude: area.norte, longitude: area.leste },
+      };
+      const dados = await chamar('listas', `${PLACES}/places:searchText`, CAMPOS_LUGAR.map((c) => `places.${c}`).join(','), {
+        textQuery: texto, languageCode: idioma, regionCode: regiao, pageSize: 20,
+        ...(rectangle && { [dentro ? 'locationRestriction' : 'locationBias']: { rectangle } }),
+      });
+      return dados.places ?? [];
+    },
+
+    /** Endereço, localização, horários, nota e contato de um lugar. */
     detalhes(placeId) {
       const parametros = new URLSearchParams({ languageCode: idioma, regionCode: regiao });
-      return chamar('detalhes', `${PLACES}/places/${encodeURIComponent(placeId)}?${parametros}`, CAMPOS_LUGAR);
+      return chamar('detalhes', `${PLACES}/places/${encodeURIComponent(placeId)}?${parametros}`, CAMPOS_LUGAR.join(','));
     },
 
     /**

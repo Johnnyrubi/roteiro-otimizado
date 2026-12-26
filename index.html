@@ -37,6 +37,13 @@ main{display:grid;min-height:100vh}
 .pino span{position:absolute;inset:0;display:grid;place-items:center}
 .pino b{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);width:max-content;max-width:190px;padding:3px 10px;border-radius:8px;background:#0d2038;font-size:14px;line-height:1.3;text-align:center}
 .pino.casa{color:#0d2038}.pino.casa i{background:#ffcf33}.pino.atual{color:#fff}.pino.atual i{background:#d63c1c}
+.achado{position:absolute;transform:translate(-50%,-100%);padding:3px 9px;border-radius:12px;border:2px solid #fff;background:#6b2fa0;color:#fff;font:800 13px/1.3 Figtree,system-ui,sans-serif;white-space:nowrap;box-shadow:0 2px 5px #0005;cursor:pointer}
+gmp-advanced-marker .achado{position:static;transform:none}.achado.sem{width:18px;height:18px;padding:0;border-radius:50%}.achado.ativo{background:#d63c1c}
+#ficha{position:absolute;z-index:2;left:12px;right:12px;bottom:34px;max-height:calc(100% - 154px);min-height:min(240px,80%);overflow:auto;padding:16px;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:0 4px 18px #0006;line-height:1.4}
+#ficha header{display:flex;gap:12px;justify-content:space-between;align-items:start}#ficha h2{margin:0;outline:none}#ficha>p,#ficha>ul{margin-top:8px}
+#ficha .acoes button,#ficha header button{flex:none}
+.semana-toda{font-size:15px}.semana-toda li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;padding:3px 0}.semana-toda .hoje{font-weight:800}
+.nota{font-weight:800;color:light-dark(#8a5300,#ffcf33)}.aberto{color:light-dark(#12702f,#6fe39a);font-weight:600}.fechado{color:light-dark(#a32c12,#ff9d82);font-weight:600}
 .leaflet-tile-pane{filter:saturate(.75) brightness(1.04)}
 #mapa text{font:800 15px Figtree,system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
 .no{cursor:pointer}.no:focus-visible{outline:none}.no:focus-visible circle{stroke:#fff;stroke-width:4}
@@ -57,7 +64,7 @@ main{display:grid;min-height:100vh}
 .com-ruas .cores{padding-top:12px;justify-content:center}.com-ruas .cores span::before{border-top-color:#0a56a3}.com-ruas .cores span+span::before{border-top-color:#12833f}
 .com-ruas .passo button{color:var(--ink);border-color:var(--line)}.com-ruas .passo :focus-visible{outline-color:var(--act)}
 .passo p{text-align:center;line-height:1.3}.passo b{display:block;font-size:18px}
-@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mapa{position:sticky;top:0;height:100vh}.tela{flex:1;height:auto;min-height:0}#mapa{position:absolute;inset:0}.ferramentas{padding:14px 32px 0}.mapa:not(.com-ruas) h1{font-size:40px;padding:32px 32px 0}.passo{padding:0 32px 24px}.com-ruas .tela{height:auto}.com-ruas .cabeca,.com-ruas .ferramentas{left:20px;right:20px}.com-ruas .cabeca{top:20px}.com-ruas h1{font-size:22px;padding-inline:16px}.com-ruas .ferramentas{top:80px}}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mapa{position:sticky;top:0;height:100vh}.tela{flex:1;height:auto;min-height:0}#mapa{position:absolute;inset:0}.ferramentas{padding:14px 32px 0}.mapa:not(.com-ruas) h1{font-size:40px;padding:32px 32px 0}.passo{padding:0 32px 24px}.com-ruas .tela{height:auto}.com-ruas .cabeca,.com-ruas .ferramentas{left:20px;right:20px}#ficha{left:20px;right:auto;width:min(400px,calc(100% - 40px))}.com-ruas .cabeca{top:20px}.com-ruas h1{font-size:22px;padding-inline:16px}.com-ruas .ferramentas{top:80px}}
 </style>
 <main>
 <section class="mapa" aria-label="Percurso">
@@ -65,8 +72,9 @@ main{display:grid;min-height:100vh}
   <div class="ferramentas" id="ferramentas" hidden>
     <button id="tudo" type="button">Ver rota inteira</button>
     <button id="tracar" type="button">Traçar pelas ruas</button>
+    <button id="na-area" type="button" hidden>Buscar nesta área</button>
   </div>
-  <div class="tela"><svg id="mapa" role="group" aria-label="Mapa esquemático das paradas"></svg><div id="ruas" role="region" aria-label="Mapa com ruas"></div></div>
+  <div class="tela"><svg id="mapa" role="group" aria-label="Mapa esquemático das paradas"></svg><div id="ruas" role="region" aria-label="Mapa com ruas"></div><section id="ficha" aria-label="Sobre o lugar" hidden></section></div>
   <p class="cores"><span>Carro, moto ou bicicleta</span><span>A pé</span></p>
   <div class="passo">
     <button id="antes" type="button">Voltar</button>
@@ -79,6 +87,10 @@ main{display:grid;min-height:100vh}
 .roteiros{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:16px}.roteiros label{flex:1 1 200px}
 select{width:100%;min-height:44px;padding:0 10px;border:1px solid var(--soft);border-radius:8px;background:var(--bg);font-size:16px}
 summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}summary::before{content:"+";width:20px}[open]>summary::before{content:"−"}
+#resultados{max-height:min(520px,70vh);overflow:auto}
+.horas,.semanal{flex:1 1 100%}.semanal summary{font-size:14px}.nome-lugar{min-height:0;padding:0;border:0;background:transparent;font-weight:inherit;text-align:left;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+.categorias{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}.categorias [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.filtros{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin-top:16px}.filtros label:not(.marca){flex:1 1 150px}
 .horas{flex:1 1 100%}.horas summary{font-size:14px}.horas .campos{margin-top:0;align-items:end}
 #config{margin-top:28px;padding:4px 16px;border-radius:12px;background:var(--zone)}#config ol{padding-left:20px;list-style:decimal}#config li,#config p{margin-bottom:10px}
 .painel{padding:20px clamp(16px,4vw,40px) 40px}
@@ -111,6 +123,21 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
 
   <div id="lugares" role="tabpanel" aria-labelledby="aba-lugares">
     <label style="margin-bottom:16px">Nome do roteiro<input id="nome" type="text" maxlength="60" autocomplete="off"></label>
+    <h2>Buscar lugares</h2>
+    <form id="busca" class="busca">
+      <input id="texto" type="search" aria-label="Nome do lugar" placeholder="Nome do lugar ou link do Google Maps" autocomplete="off">
+      <button type="submit">Buscar</button>
+    </form>
+    <div id="categorias" class="categorias" role="group" aria-label="Buscar por categoria" hidden></div>
+    <p id="dica" class="s" style="margin-top:8px"></p>
+    <div id="filtros" class="filtros" hidden>
+      <label>Ordenar por<select id="ordem"><option value="nota">Melhor avaliados</option><option value="perto">Mais perto da saída</option><option value="google">Ordem do Google</option></select></label>
+      <label>Nota mínima<select id="minimo"><option value="0">Qualquer nota</option><option value="4">4,0 ou mais</option><option value="4.5">4,5 ou mais</option></select></label>
+      <label class="marca"><input id="so-abertos" type="checkbox"> Abertos agora</label>
+    </div>
+    <p id="contagem" class="s" role="status" style="margin-top:12px"></p>
+    <ul id="resultados" style="margin-top:12px"></ul>
+    <h2>Meu roteiro</h2>
     <h3 id="partida"></h3>
     <p id="chegada" class="linha" style="border:0;padding:4px 0"></p>
     <h2>Dias</h2>
@@ -121,13 +148,6 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <label>Trânsito<select id="transito"><option value="1">Livre</option><option value="1.4">Normal (40% mais lento)</option><option value="2">Pesado (o dobro do tempo)</option></select></label></div>
     <h2>Vou visitar</h2>
     <ul id="escolhidos"></ul>
-    <h2>Adicionar lugar</h2>
-    <form id="busca" class="busca">
-      <input id="texto" type="search" aria-label="Nome do lugar" placeholder="Nome do lugar ou link do Google Maps" autocomplete="off">
-      <button type="submit">Buscar</button>
-    </form>
-    <p id="dica" class="s" style="margin-top:8px"></p>
-    <ul id="resultados" style="margin-top:12px"></ul>
     <button id="ver" class="p ir" type="button"></button>
     <details id="config">
       <summary>Google Maps</summary>
@@ -161,6 +181,6 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
   <p id="fonte" class="s" style="margin-top:24px"></p>
 </section>
 </main>
-<script type="module" src="./v856072d/app.js"></script>
+<script type="module" src="./v6c95cdb/app.js"></script>
 </body>
 </html>
