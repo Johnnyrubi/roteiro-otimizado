@@ -39,6 +39,8 @@ main{display:grid;min-height:100vh}
 .no{cursor:pointer}.no:focus-visible{outline:none}.no:focus-visible circle{stroke:#fff;stroke-width:4}
 #aqui{transition:transform .45s ease}
 .passo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:0 20px 20px;min-height:84px}
+.cores{display:flex;flex-wrap:wrap;gap:4px 18px;padding:0 20px 10px;font-size:14px}.cores span::before{content:"";display:inline-block;width:26px;border-top:5px solid #9fd4ff;border-radius:3px;margin-right:8px;vertical-align:middle}.cores span+span::before{border-top:5px dotted #6fe39a}
+#janela{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:2px 20px;font-size:15px}#janela b{display:inline;font-size:20px}
 .passo button{background:transparent;color:#fff;border-color:#ffffff80}
 .passo :focus-visible{outline-color:var(--sun)}
 .passo p{text-align:center;line-height:1.3}.passo b{display:block;font-size:18px}
@@ -52,10 +54,12 @@ main{display:grid;min-height:100vh}
     <button id="tracar" type="button">Traçar pelas ruas</button>
   </div>
   <div class="tela"><svg id="mapa" role="group" aria-label="Mapa esquemático das paradas"></svg><div id="ruas" role="region" aria-label="Mapa com ruas"></div></div>
+  <p class="cores"><span>Carro, moto ou bicicleta</span><span>A pé</span></p>
   <div class="passo">
     <button id="antes" type="button">Voltar</button>
     <p id="legenda" aria-live="polite"></p>
     <button id="depois" type="button">Avançar</button>
+    <p id="janela" hidden></p>
   </div>
 </section>
 <style>
@@ -100,8 +104,8 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <ul id="dias"></ul>
     <div class="acoes" style="margin:0 0 12px"><button id="mais-dia" type="button">Adicionar dia</button>
       <label id="campo-maximo" class="marca">Até <input id="maximo" type="number" min="1" max="12" inputmode="numeric" style="width:72px"> lugares por dia</label></div>
-    <label class="marca"><input id="andar" type="checkbox"> Ir a pé em trechos de até 15 minutos</label>
-    <label style="max-width:320px">Trânsito<select id="transito"><option value="1">Livre</option><option value="1.4">Normal (40% mais lento)</option><option value="2">Pesado (o dobro do tempo)</option></select></label>
+    <div class="campos"><label>Transporte<select id="transporte"><option value="auto">Recomendado (a pé até 10 min)</option><option value="carro">Só carro</option><option value="moto">Só moto</option><option value="bici">Só bicicleta</option><option value="pe">Só a pé</option></select></label>
+    <label>Trânsito<select id="transito"><option value="1">Livre</option><option value="1.4">Normal (40% mais lento)</option><option value="2">Pesado (o dobro do tempo)</option></select></label></div>
     <h2>Vou visitar</h2>
     <ul id="escolhidos"></ul>
     <h2>Adicionar lugar</h2>
@@ -147,15 +151,17 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
 .parada .nome{display:flex;gap:12px;width:100%;padding:0;border:0;background:transparent;text-align:left;font-weight:400;align-items:center}
 .num{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--sun);color:#0d2038;font-weight:800}
 .acoes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}.acoes button{padding:0 12px}
-.trecho{margin-left:31px;border-left:4px solid var(--sun);padding:12px 0 12px 18px}
-.trecho.pe{border-left-style:dotted}
+.modos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}.modo{display:grid;justify-items:center;align-content:start;gap:2px;padding:8px 2px;line-height:1.25;text-align:center}.modo small{font-weight:400;font-size:13px}
+.ic{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.modo[aria-pressed=true]{background:#0a56a3;border-color:#0a56a3;color:#fff}.modo.pe[aria-pressed=true]{background:#12702f;border-color:#12702f}.modo[aria-pressed=true] small{color:inherit}
+.trecho{margin-left:31px;border-left:4px solid light-dark(#0a56a3,#7fbdf5);padding:12px 0 12px 18px}
+.trecho.pe{border-left:4px dotted light-dark(#12833f,#6fe39a)}
 .trecho a{display:inline-flex;align-items:center;min-height:44px;margin-right:16px}
-.trecho [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 </style>
   <div id="rotas" role="tabpanel" aria-labelledby="aba-rotas" hidden></div>
   <p id="fonte" class="s" style="margin-top:24px"></p>
 </section>
 </main>
-<script type="module" src="./app.js?v=6"></script>
+<script type="module" src="./v71fb534/app.js"></script>
 </body>
 </html>

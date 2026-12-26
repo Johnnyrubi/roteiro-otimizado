@@ -15,7 +15,24 @@ const PRIORIDADES = [
   { nome: 'Equilibrada', valorDaHora: 30 },
   { nome: 'Mais rápida', valorDaHora: 120 },
 ];
-const MINUTOS_A_PE = 15;
+const MINUTOS_A_PE = 10; // até aqui, o recomendado é ir andando
+/**
+ * Moto e bicicleta usam a rota do carro. Fatores escolhidos à mão: a moto sente
+ * metade do trânsito e custa 60% do carro; a bicicleta anda a 13 km/h, sem custo.
+ */
+const MODOS = {
+  carro: { nome: 'Carro', de: 'De carro', maps: 'driving' },
+  moto: { nome: 'Moto', de: 'De moto', maps: 'two-wheeler', transito: 0.5, preco: 0.6 },
+  bici: { nome: 'Bicicleta', de: 'De bicicleta', maps: 'bicycling', kmH: 13 },
+  pe: { nome: 'A pé', de: 'A pé', maps: 'walking' },
+};
+const TRACOS = {
+  carro: '<path d="M3 16v-4l3-5h11l4 5v4zM4 12h16"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/>',
+  moto: '<circle cx="5" cy="16.5" r="3"/><circle cx="19" cy="16.5" r="3"/><path d="M5 16.5h8l3-6 3 6M5 11h5l2 2h3M14 7h2l1 3.5"/>',
+  bici: '<circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16 9 10h6l-3 6H5.5M15 10l3.5 6M9 10 8 8M7 8h2.5M15 10l-1-3h2.5"/>',
+  pe: '<circle cx="13" cy="4.5" r="1.8"/><path d="m9 21 2.5-6-1.5-2.5 1-4.5h2l1.5 3 2.5 1M7.5 12l1-3 2.5-1M11.5 15l2.5 2 .5 4"/>',
+};
+const icone = (modo) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${TRACOS[modo]}</svg>`;
 const TRANSITO_NORMAL = 1.4; // a estimativa em linha reta já supõe este trânsito
 const CHAVE = 'roteiros';
 const CHAVE_ANTIGA = 'roteiro-exemplo';
@@ -29,10 +46,11 @@ const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:
 const novoRoteiro = (dados) => ({
   id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, nome: 'Novo roteiro',
   partida: null, chegada: null, escolhidos: [], dias: [{ data: proximoPasseio(), saida: '09:00', volta: '22:00' }], dia: 0,
-  maxPorDia: 4, andar: true, transito: 1.4, prioridade: 1, plano: null, modos: {}, passo: 0, ...dados,
+  maxPorDia: 4, transporte: 'auto', transito: 1.4, prioridade: 1, plano: null, modos: {}, passo: 0, ...dados,
 });
 /** Converte roteiros guardados pela versão de um dia só. */
-function atualizarFormato({ data, saida, volta, ordem, ...antigo }) {
+function atualizarFormato({ data, saida, volta, ordem, andar, ...antigo }) {
+  if (andar === false) antigo.transporte = 'carro';
   if (antigo.dias) return novoRoteiro(antigo);
   return novoRoteiro({
     ...antigo,
@@ -126,18 +144,23 @@ const cliente = {
 const chaveDoTrecho = (de, para) => `${de.id}>${para.id}`;
 const deCarro = trajetosPorCoordenadas();
 
-function trajeto(de, para) {
+/** Minutos, preço e, se medidos pelas ruas, quilômetros de um trecho em um modo. */
+function calcularTrecho(modo, de, para) {
+  const aPe = trajetoAPe(de, para);
+  if (modo === 'pe') return { minutos: aPe.minutos, preco: 0, modo };
+  const { transito = 1, preco = 1, kmH } = MODOS[modo];
   const medido = medidos.get(chaveDoTracado(de, para));
-  const pe = trajetoAPe(de, para);
-  const modo = estado.modos[chaveDoTrecho(de, para)] ?? (estado.andar && pe.minutos <= MINUTOS_A_PE ? 'pe' : 'carro');
-  if (modo === 'pe') return { ...pe, modo };
-  if (medido) {
-    const { km } = medido;
-    const minutos = Math.ceil(medido.minutos * estado.transito);
-    return { minutos, km, preco: precoDaCorrida(km, minutos), modo };
-  }
-  const { minutos, preco } = deCarro(de, para);
-  return { minutos: Math.ceil((minutos * estado.transito) / TRANSITO_NORMAL), preco, modo };
+  const base = medido ?? { minutos: deCarro(de, para).minutos / TRANSITO_NORMAL, km: aPe.km };
+  const minutos = Math.ceil(kmH ? (base.km / kmH) * 60 : base.minutos * (1 + (estado.transito - 1) * transito));
+  return {
+    minutos, modo, ...(medido && { km: medido.km }),
+    preco: kmH ? 0 : Math.round(precoDaCorrida(base.km, minutos) * preco * 100) / 100,
+  };
+}
+const recomendado = (de, para) => (trajetoAPe(de, para).minutos <= MINUTOS_A_PE ? 'pe' : 'carro');
+function trajeto(de, para) {
+  const modo = estado.modos[chaveDoTrecho(de, para)] ?? (estado.transporte === 'auto' ? recomendado(de, para) : estado.transporte);
+  return calcularTrecho(modo, de, para);
 }
 
 /** Mede pelas ruas os pares que faltam. Devolve true se há números novos. */
@@ -182,6 +205,9 @@ async function atualizar() {
     mostrarErro(erro.message);
   }
   desenhar();
+  remedir(minha); // sem esperar: a tela já mostra a estimativa
+}
+async function remedir(minha) {
   if (await medir() && minha === versao) {
     calcular();
     desenhar();
@@ -306,7 +332,7 @@ function desenhar() {
   $('maximo').value = estado.maxPorDia;
   $('campo-maximo').hidden = estado.dias.length < 2;
   $('mais-dia').disabled = estado.dias.length >= MAX_DIAS;
-  $('andar').checked = estado.andar;
+  $('transporte').value = estado.transporte;
   $('transito').value = estado.transito;
   desenharLugares();
   desenharRotas();
@@ -368,6 +394,25 @@ function desenharLugares() {
   $('ver').disabled = !ids.size || !estado.partida;
 }
 
+const minutosDe = (hora) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3));
+
+/** O dia aberto, na mesma ordem, feito inteiro em cada transporte. */
+function compararTransportes() {
+  const dia = estado.dias[estado.dia];
+  const porId = new Map(lidos.lugares.map((l) => [l.id, l]));
+  const lugares = roteiroDoDia().etapas.map((e) => ({ ...porId.get(e.id), horarios: porId.get(e.id).horariosPorDia[estado.dia] }));
+  const limite = minutosDe(dia.volta) + (dia.volta <= dia.saida ? 1440 : 0);
+  return Object.keys(MODOS).map((modo) => {
+    // voltaAte igual à saída dá 24 horas: aqui interessa saber quando terminaria.
+    const v = avaliarOrdem({
+      hotel: lidos.partida, destino: lidos.fim, lugares, saida: dia.saida, voltaAte: dia.saida,
+      trajetos: (de, para) => calcularTrecho(modo, de, para),
+    });
+    const fim = v.voltaAoHotel && minutosDe(v.voltaAoHotel) + (v.voltaAoHotel <= dia.saida ? 1440 : 0);
+    return { modo, fim: v.voltaAoHotel, passa: fim ? Math.max(0, fim - limite) : 0, preco: v.precoTotal, perde: v.naoCouberam.length };
+  });
+}
+
 function desenharRotas() {
   const alvo = $('rotas');
   const desfazer = historico.length ? '<button type="button" data-a="desfazer">Desfazer</button>' : '';
@@ -404,7 +449,7 @@ function desenharRotas() {
   const doDia = roteiroDoDia();
   const origem = !exemplo ? 'Distâncias estimadas em linha reta, sem considerar o sentido das ruas.' : {
     pendente: '', medindo: 'Medindo as distâncias pelas ruas…',
-    pronta: 'De carro, distâncias pelas ruas, respeitando mão e contramão. A pé, estimativa em linha reta com 30% a mais. Rotas: OSRM, dados © colaboradores do OpenStreetMap.',
+    pronta: 'De carro, distâncias pelas ruas, respeitando mão e contramão. A pé, linha reta com 30% a mais, a 4,5 km/h. Moto e bicicleta são estimadas a partir do carro. Rotas: OSRM, dados © colaboradores do OpenStreetMap.',
     falhou: 'Distâncias estimadas em linha reta: o serviço de rotas não respondeu nesta rede.',
   }[medicao];
   const rodape = `<p class="s" id="origem-distancia" style="margin-top:16px">${origem}</p>${listaFora}${atual.exato ? '' : '<p class="s" style="margin-top:16px">Com mais de 12 lugares, a divisão em dias é aproximada e pode não ser a melhor possível.</p>'}${lidos.avisos && !exemplo ? '<p class="s" style="margin-top:16px">Há lugares com o horário da semana normal. Confirme se a data for feriado.</p>' : ''}`;
@@ -417,10 +462,15 @@ function desenharRotas() {
   const trecho = (i, corrida) => {
     const para = pontos[i + 1];
     const pe = corrida.modo === 'pe';
-    const botao = (modo, texto) => `<button type="button" data-a="modo-${modo}-${i}" aria-pressed="${corrida.modo === modo}">${texto}</button>`;
-    return `<li class="trecho ${pe ? 'pe' : ''}">${pe ? 'A pé' : 'De carro'}, ${tempo(corrida.minutos)}${corrida.km ? `, ${corrida.km.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km` : ''}${pe ? '' : `, cerca de ${reais(corrida.preco)}`}
-      <div class="acoes">${botao('carro', 'Carro')}${botao('pe', 'A pé')}</div>
-      <a href="${esc(linkMaps(para, pe))}" target="_blank" rel="noopener">Abrir no Google Maps</a>${pe ? '' : `<a href="${esc(linkUber(para))}" target="_blank" rel="noopener">Pedir Uber</a>`}</li>`;
+    const indicado = recomendado(pontos[i], para);
+    const botao = (modo) => {
+      const c = calcularTrecho(modo, pontos[i], para);
+      return `<button type="button" class="modo ${modo}" data-a="modo-${modo}-${i}" aria-pressed="${corrida.modo === modo}" aria-label="${MODOS[modo].nome}, ${tempo(c.minutos)}${c.preco ? `, ${reais(c.preco)}` : ''}">
+        ${icone(modo)}<span>${tempo(c.minutos)}</span><small>${c.preco ? reais(c.preco) : 'Grátis'}</small></button>`;
+    };
+    return `<li class="trecho ${pe ? 'pe' : ''}">${MODOS[corrida.modo].de}, ${tempo(corrida.minutos)}${corrida.km ? `, ${corrida.km.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km` : ''}${corrida.preco ? `, cerca de ${reais(corrida.preco)}` : ''}${indicado === 'pe' ? '. Perto: vale ir andando' : ''}
+      <div class="modos">${Object.keys(MODOS).map(botao).join('')}</div>
+      <a href="${esc(linkMaps(para, corrida.modo))}" target="_blank" rel="noopener">Abrir no Google Maps</a>${['pe', 'bici'].includes(corrida.modo) ? '' : `<a href="${esc(linkUber(para))}" target="_blank" rel="noopener">Pedir Uber</a>`}</li>`;
   };
   const ultimo = doDia.etapas.length - 1;
   const paradas = doDia.etapas.map((e, i) => {
@@ -433,9 +483,12 @@ function desenharRotas() {
       <button type="button" data-a="fora-${i}" aria-label="Remover ${esc(lugar.nome)}">Remover</button>${escolherDia(estado.escolhidos.find((l) => l.placeId === lugar.id), estado.escolhidos.findIndex((l) => l.placeId === lugar.id))}</div></li>`;
   }).join('');
   const ponta = (passo, hora, texto) => `<li class="parada ${estado.passo === passo ? 'atual' : ''}"><button type="button" class="nome" data-a="ir-${passo}"><span class="num">${passo ? 'F' : 'I'}</span><span><h3>${esc(texto)}</h3>${hora}</span></button></li>`;
+  const comparacao = `<h2>Se fizer tudo no mesmo transporte</h2><div class="modos">${compararTransportes().map((c) => `<button type="button" class="modo ${c.modo}" data-a="tudo-${c.modo}-0" aria-pressed="${estado.transporte === c.modo}">
+    ${icone(c.modo)}<b>${MODOS[c.modo].nome}</b><span>${c.fim ? `Termina ${c.fim}` : 'Não dá tempo'}</span><small>${c.perde ? `Perde ${c.perde} ${c.perde === 1 ? 'lugar' : 'lugares'}` : c.passa ? `Passa ${tempo(c.passa)}` : 'Dentro do horário'}</small><small>${c.preco ? reais(c.preco) : 'Grátis'}</small></button>`).join('')}</div>
+    <p class="s" style="margin-top:8px">Mesmos lugares, na mesma ordem. Seu horário: ${estado.dias[estado.dia].saida} às ${estado.dias[estado.dia].volta}. ${estado.transporte === 'auto' ? '' : '<button type="button" data-a="tudo-auto-0">Voltar ao recomendado</button>'}</p>`;
   alvo.innerHTML = `${cabecalho}
     <ol>${ponta(0, `Saída às ${doDia.saidaDoHotel}`, lidos.partida.nome)}${paradas}${trecho(ultimo + 1, doDia.corridaDeVolta)}${ponta(ultimo + 2, `Chegada às ${doDia.voltaAoHotel}`, lidos.fim.nome)}</ol>
-    ${rodape}`;
+    ${comparacao}${rodape}`;
 }
 
 function pontosDaRota() {
@@ -446,13 +499,13 @@ function pontosDaRota() {
 const semVoltaRepetida = (pontos) => (lidos.fim.id === lidos.partida.id ? pontos.slice(0, -1)
   : [...pontos.slice(0, -1), { ...pontos.at(-1), rotulo: 'F' }]);
 
-function linkMaps(para, pe) {
+function linkMaps(para, modo) {
   const url = new URL(linkDeNavegacao(para));
   if (!ehDoGoogle(para.id)) {
     url.searchParams.delete('destination_place_id');
     url.searchParams.set('destination', `${para.lat},${para.lng}`);
   }
-  url.searchParams.set('travelmode', pe ? 'walking' : 'driving');
+  url.searchParams.set('travelmode', MODOS[modo].maps);
   return url.href;
 }
 function linkUber(para) {
@@ -576,6 +629,7 @@ function desenharEsquema() {
   const n = doDia?.etapas.length ?? 0;
   $('antes').disabled = !n || estado.passo === 0;
   $('depois').disabled = !n || estado.passo === n + 1;
+  $('janela').hidden = !n;
   if (!n) {
     svg.innerHTML = '';
     $('legenda').textContent = atual?.lugares ? 'Dia livre' : 'Escolha lugares para ver o percurso.';
@@ -586,7 +640,7 @@ function desenharEsquema() {
   const pos = posicionar(unicos, w, h);
   if (unicos.length < pontos.length) pos.push(pos[0]);
   const corridas = [...doDia.etapas.map((e) => e.corrida), doDia.corridaDeVolta];
-  const linhas = corridas.map((c, i) => `<line x1="${pos[i].x}" y1="${pos[i].y}" x2="${pos[i + 1].x}" y2="${pos[i + 1].y}" stroke="var(--sun)" stroke-linecap="round" stroke-width="${i === estado.passo - 1 ? 9 : 5}" opacity="${i < estado.passo ? 1 : 0.4}" ${c.modo === 'pe' ? 'stroke-dasharray="1 14"' : ''}/>`).join('');
+  const linhas = corridas.map((c, i) => `<line x1="${pos[i].x}" y1="${pos[i].y}" x2="${pos[i + 1].x}" y2="${pos[i + 1].y}" stroke="${c.modo === 'pe' ? '#6fe39a' : '#9fd4ff'}" stroke-linecap="round" stroke-width="${i === estado.passo - 1 ? 9 : 5}" opacity="${i < estado.passo ? 1 : 0.55}" ${c.modo === 'pe' ? 'stroke-dasharray="1 14"' : ''}/>`).join('');
   const nos = pos.slice(0, unicos.length).map((p, i) => `<g class="no" data-a="ir-${i}" role="button" tabindex="0" aria-label="${esc(pontos[i].nome)}">
     <circle cx="${p.x}" cy="${p.y}" r="19" fill="${i ? '#fff' : 'var(--sun)'}"/>${i
       ? `<text x="${p.x}" y="${p.y}" fill="#0d2038">${i > n ? 'F' : i}</text>`
@@ -602,6 +656,9 @@ function desenharEsquema() {
     : i === n + 1 ? [pontos[n + 1].nome, `Chegada às ${doDia.voltaAoHotel}`]
       : [pontos[i].nome, `Parada ${i} de ${n}, ${doDia.etapas[i - 1].entrada} às ${doDia.etapas[i - 1].saida}`];
   $('legenda').innerHTML = `<b>${esc(nome)}</b>${esc(texto)}`;
+  const dia = estado.dias[estado.dia];
+  const sobra = minutosDe(dia.volta) + (dia.volta <= dia.saida ? 1440 : 0) - minutosDe(doDia.voltaAoHotel) - (doDia.voltaAoHotel < doDia.saidaDoHotel ? 1440 : 0);
+  $('janela').innerHTML = `<span>Início <b>${doDia.saidaDoHotel}</b></span><span>Fim <b>${doDia.voltaAoHotel}</b></span><span>${sobra > 0 ? `Sobram ${tempo(sobra)} até ${dia.volta}` : 'Sem folga'}</span>`;
 }
 
 // ---------- ações ----------
@@ -658,6 +715,7 @@ const acoes = {
   fora: (i) => { const { id } = roteiroDoDia().etapas[i]; mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== id) }); },
   otimizar: () => mudar({ plano: null, modos: {} }),
   desfazer: () => { const antes = JSON.parse(historico.pop()); roteiros = antes.roteiros; abrirRoteiro(antes.ativo); },
+  tudo: (_, transporte) => mudar({ transporte, modos: {}, plano: null }),
   modo: (i, modo) => {
     const pontos = pontosDaRota();
     mudar({ plano: planoAtual(), modos: { ...estado.modos, [chaveDoTrecho(pontos[i], pontos[i + 1])]: modo }, passo: i + 1 });
@@ -761,7 +819,7 @@ $('tirar-chave').onclick = () => {
   location.reload();
 };
 $('transito').onchange = (e) => mudar({ transito: Number(e.target.value) });
-$('andar').onchange = (e) => mudar({ andar: e.target.checked });
+$('transporte').onchange = (e) => acoes.tudo(0, e.target.value);
 $('busca').onsubmit = async (e) => {
   e.preventDefault();
   mostrarErro('');
