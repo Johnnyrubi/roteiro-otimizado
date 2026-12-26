@@ -37,7 +37,7 @@ const roteiro = montarRoteiro({
 
 ### Site
 
-O site é a branch `gh-pages`, com o conteúdo de `publico/` e a pasta `src/`. Ele não tem servidor. A busca de lugares funciona de três formas:
+O site é a branch `gh-pages`. Para atualizar, faça o commit e rode `./publicar.sh`. Ele não tem servidor. A busca de lugares funciona de três formas:
 
 - **Sem chave:** exemplos do Recife e OpenStreetMap (Nominatim, no máximo uma busca por segundo somando todos os usuários; serve para testes, não para um app com muito acesso).
 - **Link do Google Maps:** cole o endereço completo da página de um lugar. Traz nome e posição; o horário é informado à mão.
@@ -155,7 +155,7 @@ Em cada lugar, `horarios` aceita mais de um período (fecha para almoço) e fech
 
 ### Distância pelas ruas na tela
 
-Sem chave do Google, a tela mede todos os pares de lugares no OSRM, com dados do OpenStreetMap: uma consulta de carro, que respeita mão e contramão. A pé, continua a estimativa em linha reta com 30% a mais, porque o perfil a pé errou perto do cais. O tempo de carro é sem trânsito e é multiplicado pela opção "Trânsito" (1, 1,4 ou 2, valores escolhidos à mão). Se o serviço não responder, volta à estimativa em linha reta e avisa.
+Sem chave do Google, a tela mede todos os pares de lugares no OSRM, com dados do OpenStreetMap: uma consulta de carro, que respeita mão e contramão. Moto e bicicleta usam a mesma rota, com fatores escolhidos à mão (`MODOS` em `publico/app.js`). A pé, continua a estimativa em linha reta com 30% a mais, a 4,5 km/h, porque o perfil a pé errou perto do cais. O tempo de carro é sem trânsito e é multiplicado pela opção "Trânsito" (1, 1,4 ou 2, valores escolhidos à mão). Se o serviço não responder, volta à estimativa em linha reta e avisa.
 
 O servidor usado é público, mantido pela FOSSGIS, e **não pode ficar atrás de cobrança**. Para um app pago, hospede o OSRM ou contrate um provedor. No modo Google, a tela ainda usa a linha reta.
 

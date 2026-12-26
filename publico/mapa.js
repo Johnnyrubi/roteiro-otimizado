@@ -3,7 +3,8 @@
  *   mostrar({ pontos, trechos, passo, aoTocar }) e verTudo()
  * trechos: [{ caminho: [{lat, lng}], pe, feito, atual }]
  */
-const COR = { rota: '#0a56a3', atual: '#d63c1c' };
+// Azul para carro, moto e bicicleta; verde para a pé. O trecho atual fica mais grosso.
+const cor = (t) => (t.pe ? '#12833f' : '#0a56a3');
 const LEAFLET = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
 
 function carregar(tag, atributos) {
@@ -60,11 +61,11 @@ export async function mapaLivre(alvo) {
     mostrar({ pontos, trechos, passo, aoTocar }) {
       camada.clearLayers();
       for (const t of trechos) {
-        L.polyline(t.caminho, { color: '#fff', weight: 10, opacity: 0.9 }).addTo(camada);
+        L.polyline(t.caminho, { color: '#fff', weight: t.atual ? 13 : 9, opacity: 0.9 }).addTo(camada);
       }
       for (const t of trechos) {
         L.polyline(t.caminho, {
-          color: t.atual ? COR.atual : COR.rota, weight: t.atual ? 7 : 5,
+          color: cor(t), weight: t.atual ? 8 : 5,
           opacity: t.feito || t.atual ? 1 : 0.6, dashArray: t.pe ? '1 11' : null,
         }).addTo(camada);
       }
@@ -119,11 +120,10 @@ export async function mapaGoogle(alvo, chave) {
     mostrar({ pontos, trechos, passo, aoTocar }) {
       limpar();
       for (const t of trechos) {
-        const cor = t.atual ? COR.atual : COR.rota;
-        const ponto = { path: maps.SymbolPath?.CIRCLE ?? 0, scale: 3.5, fillColor: cor, fillOpacity: 1, strokeOpacity: 0 };
+        const ponto = { path: maps.SymbolPath?.CIRCLE ?? 0, scale: 3.5, fillColor: cor(t), fillOpacity: 1, strokeOpacity: 0 };
         itens.push(new Polyline({
-          map: mapa, path: t.caminho.map(({ lat, lng }) => ({ lat, lng })), strokeColor: cor,
-          strokeWeight: t.atual ? 7 : 5, strokeOpacity: t.pe ? 0 : t.feito || t.atual ? 1 : 0.6,
+          map: mapa, path: t.caminho.map(({ lat, lng }) => ({ lat, lng })), strokeColor: cor(t),
+          strokeWeight: t.atual ? 8 : 5, strokeOpacity: t.pe ? 0 : t.feito || t.atual ? 1 : 0.6,
           icons: t.pe ? [{ icon: ponto, offset: '0', repeat: '12px' }] : [], zIndex: t.atual ? 2 : 1,
         }));
       }
