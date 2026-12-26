@@ -878,7 +878,7 @@ async function iniciar(salvo) {
   $('no-claude').hidden = !window.claude;
   $('config').hidden = !window.claude && $('com-google').hidden;
   $('fonte').textContent = google
-    ? 'Lugares e horários: Google Maps. Preços e tempos são estimativas.'
+    ? 'Lugares que você busca: dados do Google Maps. Exemplos do Recife: horários aproximados. Preços e tempos são estimativas.'
     : 'Exemplos do Recife com horários aproximados. Demais lugares: © colaboradores do OpenStreetMap. Preços e tempos são estimativas. O mapa é esquemático.';
 
   salvo ??= lerGuardado(CHAVE);
