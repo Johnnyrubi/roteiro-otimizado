@@ -128,12 +128,12 @@ const deCarro = trajetosPorCoordenadas();
 
 function trajeto(de, para) {
   const medido = medidos.get(chaveDoTracado(de, para));
-  const pe = medido?.pe ? { minutos: Math.ceil(medido.pe.minutos), km: medido.pe.km, preco: 0 } : trajetoAPe(de, para);
+  const pe = trajetoAPe(de, para);
   const modo = estado.modos[chaveDoTrecho(de, para)] ?? (estado.andar && pe.minutos <= MINUTOS_A_PE ? 'pe' : 'carro');
   if (modo === 'pe') return { ...pe, modo };
-  if (medido?.carro) {
-    const { km } = medido.carro;
-    const minutos = Math.ceil(medido.carro.minutos * estado.transito);
+  if (medido) {
+    const { km } = medido;
+    const minutos = Math.ceil(medido.minutos * estado.transito);
     return { minutos, km, preco: precoDaCorrida(km, minutos), modo };
   }
   const { minutos, preco } = deCarro(de, para);
@@ -150,14 +150,14 @@ async function medir() {
   if (Date.now() < tentarDepoisDe) { medicao = 'falhou'; return false; }
   medicao = 'medindo';
   desenhar();
-  const { carro, pe } = await medirRuas(pontos);
-  if (!carro) { // sem resposta: espera um pouco antes de insistir
+  const tabela = await medirRuas(pontos);
+  if (!tabela) { // sem resposta: espera um pouco antes de insistir
     tentarDepoisDe = Date.now() + 60_000;
     medicao = 'falhou';
     return true;
   }
   pontos.forEach((a, i) => pontos.forEach((b, j) => {
-    if (i !== j) medidos.set(chaveDoTracado(a, b), { carro: carro[i][j], pe: pe?.[i][j] ?? null });
+    if (i !== j) medidos.set(chaveDoTracado(a, b), tabela[i][j]);
   }));
   medicao = 'pronta';
   return true;
@@ -404,7 +404,7 @@ function desenharRotas() {
   const doDia = roteiroDoDia();
   const origem = !exemplo ? 'Distâncias estimadas em linha reta, sem considerar o sentido das ruas.' : {
     pendente: '', medindo: 'Medindo as distâncias pelas ruas…',
-    pronta: 'Distâncias pelas ruas, respeitando mão e contramão. Rotas: OSRM, dados © colaboradores do OpenStreetMap.',
+    pronta: 'De carro, distâncias pelas ruas, respeitando mão e contramão. A pé, estimativa em linha reta com 30% a mais. Rotas: OSRM, dados © colaboradores do OpenStreetMap.',
     falhou: 'Distâncias estimadas em linha reta: o serviço de rotas não respondeu nesta rede.',
   }[medicao];
   const rodape = `<p class="s" id="origem-distancia" style="margin-top:16px">${origem}</p>${listaFora}${atual.exato ? '' : '<p class="s" style="margin-top:16px">Com mais de 12 lugares, a divisão em dias é aproximada e pode não ser a melhor possível.</p>'}${lidos.avisos && !exemplo ? '<p class="s" style="margin-top:16px">Há lugares com o horário da semana normal. Confirme se a data for feriado.</p>' : ''}`;

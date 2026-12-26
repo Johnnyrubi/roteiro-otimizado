@@ -155,9 +155,9 @@ Em cada lugar, `horarios` aceita mais de um período (fecha para almoço) e fech
 
 ### Distância pelas ruas na tela
 
-Sem chave do Google, a tela mede todos os pares de lugares no OSRM, com dados do OpenStreetMap: uma consulta de carro, que respeita mão e contramão, e uma a pé. O tempo de carro é sem trânsito e é multiplicado pela opção "Trânsito" (1, 1,4 ou 2, valores escolhidos à mão). Se o serviço não responder, volta à estimativa em linha reta e avisa.
+Sem chave do Google, a tela mede todos os pares de lugares no OSRM, com dados do OpenStreetMap: uma consulta de carro, que respeita mão e contramão. A pé, continua a estimativa em linha reta com 30% a mais, porque o perfil a pé errou perto do cais. O tempo de carro é sem trânsito e é multiplicado pela opção "Trânsito" (1, 1,4 ou 2, valores escolhidos à mão). Se o serviço não responder, volta à estimativa em linha reta e avisa.
 
-Os servidores usados são públicos, mantidos pela FOSSGIS, e **não podem ficar atrás de cobrança**. Para um app pago, hospede o OSRM ou contrate um provedor. No modo Google, a tela ainda usa a linha reta.
+O servidor usado é público, mantido pela FOSSGIS, e **não pode ficar atrás de cobrança**. Para um app pago, hospede o OSRM ou contrate um provedor. No modo Google, a tela ainda usa a linha reta.
 
 ## Limites
 
