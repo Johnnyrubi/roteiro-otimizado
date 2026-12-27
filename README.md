@@ -172,5 +172,6 @@ O servidor usado é público, mantido pela FOSSGIS, e **não pode ficar atrás d
 - Segredos da função: `GOOGLE_API_KEY` (Places API (New) e Routes API) e `MAPS_KEY` (Maps JavaScript API, restrita ao endereço do site). Cadastre no painel do Supabase, nunca no código.
 - `publico/config.js` guarda o endereço e a chave pública do projeto, que podem aparecer no navegador.
 - Com `GOOGLE_API_KEY` no `.env`, `node servidor.js` usa a chave local em vez do Supabase.
+- Dá para ligar várias categorias juntas: cada uma gasta uma consulta `listas`, e "Buscar nesta área" gasta uma por categoria ligada. Desligar e religar na mesma área não gasta.
 - A busca por categoria ou nome usa uma consulta `listas` (Text Search, até 20 lugares com nota e horário). Adicionar um lugar da lista não gasta leitura de `detalhes`; clicar em um ponto do mapa do Google gasta uma.
 - `.github/workflows/servidor.yml` publica a função quando o código do servidor muda. Precisa do segredo `SUPABASE_ACCESS_TOKEN` no GitHub. Mudanças no banco (`supabase/migrations`) são aplicadas à mão.

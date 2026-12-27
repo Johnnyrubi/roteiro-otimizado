@@ -75,7 +75,8 @@ let exemplo = true; // sem Google: exemplos, OpenStreetMap e links
 const abertos = new Set(); // lugares com o horário aberto para edição
 let resultados = [];
 let filtro = { ordem: 'nota', minimo: 0, soAbertos: false };
-let categoria = null; // índice da categoria buscada, para repetir em outra área
+let ativas = []; // índices das categorias ligadas
+const listas = new Map(); // categoria -> { area, itens }: religar na mesma área não gasta outra consulta
 let ficha = null; // { id, dados?, erro? } do lugar aberto sobre o mapa
 const semanasAbertas = new Set();
 let historico = [];
@@ -362,7 +363,7 @@ function guardarHistorico() {
 function abrirRoteiro(id) {
   estado = roteiros.find((r) => r.id === id) ?? roteiros[0];
   resultados = [];
-  categoria = null;
+  ativas = [];
   ficha = null;
   $('contagem').textContent = '';
   atualizar();
@@ -529,10 +530,10 @@ function desenharLugares() {
         <div class="campos">${hora('abre', 0, 'Abre')}${hora('fecha', 0, 'Fecha')}${hora('abre', 1, 'Reabre (se fechar no meio)')}${hora('fecha', 1, 'Fecha de novo')}</div>
         ${l.horario && !l.suposto ? `<button type="button" data-a="original-${i}">Voltar ao original</button>` : ''}</details></li>`;
   }).join('') || '<li class="linha s">Nenhum lugar ainda. Busque acima para adicionar.</li>';
-  $('dica').textContent = google ? 'Toque em uma categoria para ver o que há na área do mapa, ou busque por nome, como "padaria em Olinda". Toque em um ponto do mapa para ver detalhes.'
+  $('dica').textContent = google ? 'Ligue uma ou mais categorias para ver o que há na área do mapa, ou busque por nome, como "padaria em Olinda". Toque em um ponto do mapa para ver detalhes.'
     : 'Busca nos exemplos e no OpenStreetMap. Não achou? Encontre o lugar no Google Maps e cole aqui o endereço da página.';
   $('categorias').hidden = !google;
-  $('categorias').innerHTML = google ? CATEGORIAS.map(([nome], i) => `<button type="button" data-a="categoria-${i}" aria-pressed="${i === categoria}">${nome}</button>`).join('') : '';
+  $('categorias').innerHTML = google ? CATEGORIAS.map(([nome], i) => `<button type="button" data-a="categoria-${i}" aria-pressed="${ativas.includes(i)}">${nome}</button>`).join('') : '';
   const comNotas = resultados.some((r) => r.doGoogle);
   $('filtros').hidden = !comNotas;
   $('ordem').value = filtro.ordem;
@@ -716,7 +717,7 @@ const chaveDoTracado = (de, para) => `${pontoDe(de)}>${pontoDe(para)}`;
 const explorando = () => aba === 'lugares' && resultados.some((r) => r.doGoogle);
 /** Resultados da busca sobre o mapa, com a nota. Os que já estão no roteiro têm o alfinete da parada. */
 function desenharAchados() {
-  $('na-area').hidden = !(explorando() && categoria !== null);
+  $('na-area').hidden = !(explorando() && ativas.length);
   const ids = new Set(estado.escolhidos.map((l) => l.placeId));
   const lugares = explorando() ? resultadosVisiveis().filter(([r]) => !ids.has(r.placeId)).map(([{ doGoogle: d }]) => ({
     ...posicaoDe(d), nome: d.displayName?.text ?? '', nota: d.rating && nota1(d.rating), ativo: d.id === ficha?.id,
@@ -874,7 +875,7 @@ const acoes = {
   fichapor: () => { const { semHorario, ...l } = itemDaFicha(); mudar({ escolhidos: [...estado.escolhidos, { ...l, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }] }); },
   fichatirar: () => mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== ficha.id) }),
   fichasair: () => { const { placeId, nome, dados } = itemDaFicha(); mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} }); },
-  categoria: (i) => buscarCategoria(i),
+  categoria: (i) => mudarCategorias(ativas.includes(i) ? ativas.filter((x) => x !== i) : [...ativas, i]),
   sair: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} }); },
   terminar: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ chegada: { placeId, nome, dados }, plano: null }); },
   mesma: () => mudar({ chegada: null, plano: null }),
@@ -997,24 +998,41 @@ $('escolhidos').addEventListener('change', (e) => {
 $('desativar').onclick = () => { conta.sair(); location.reload(); };
 $('transito').onchange = (e) => mudar({ transito: Number(e.target.value) });
 $('transporte').onchange = (e) => acoes.tudo(0, e.target.value);
-/** Lista uma categoria na área que está na tela do mapa. */
-async function buscarCategoria(i) {
-  mostrarErro('');
-  const botoes = [...$('categorias').children, $('na-area')];
-  for (const b of botoes) b.disabled = true;
-  $('contagem').textContent = 'Buscando…';
-  try {
-    const novos = await listarNoGoogle(CATEGORIAS[i][1], true);
-    [resultados, categoria, ficha] = [novos, i, null];
-    if (!novos.length) $('contagem').textContent = 'Nada nessa área. Afaste ou mova o mapa e busque de novo.';
-  } catch (erro) {
-    $('contagem').textContent = '';
-    mostrarErro(erro.message);
+/** A lista guardada ainda serve se o centro do mapa continua na área buscada. */
+function listaServe(i) {
+  const { area: a } = listas.get(i) ?? {};
+  if (!a) return false;
+  const b = areaDeBusca();
+  const [lat, lng] = [(b.sul + b.norte) / 2, (b.oeste + b.leste) / 2];
+  return lat >= a.sul && lat <= a.norte && lng >= a.oeste && lng <= a.leste;
+}
+/** Junta as categorias ligadas. Um lugar que está em duas aparece uma vez. */
+function juntarCategorias() {
+  const porId = new Map();
+  for (const i of ativas) {
+    for (const item of listas.get(i).itens) if (!porId.has(item.placeId)) porId.set(item.placeId, item);
   }
+  return [...porId.values()];
+}
+/** Liga e desliga categorias. Só consulta o Google para as que faltam; com `refazer`, para todas. */
+async function mudarCategorias(novas, refazer = false) {
+  mostrarErro('');
+  const buscar = novas.filter((i) => refazer || !(ativas.includes(i) || listaServe(i)));
+  for (const b of [...$('categorias').children, $('na-area')]) b.disabled = true;
+  $('contagem').textContent = buscar.length ? 'Buscando…' : '';
+  const area = areaDeBusca();
+  const respostas = await Promise.allSettled(buscar.map(async (i) => listas.set(i, { area, itens: await listarNoGoogle(CATEGORIAS[i][1], true) })));
+  const falha = respostas.find((r) => r.status === 'rejected');
+  // A que falhou só continua ligada se já tinha uma lista na tela.
+  ativas = novas.filter((i) => respostas[buscar.indexOf(i)]?.status !== 'rejected' || ativas.includes(i));
+  resultados = juntarCategorias();
+  if (!resultados.some((r) => r.placeId === ficha?.id)) ficha = null;
+  if (falha) mostrarErro(falha.reason.message);
+  $('contagem').textContent = ativas.length && !resultados.length ? 'Nada nessa área. Afaste ou mova o mapa e busque de novo.' : '';
   $('na-area').disabled = false;
   desenhar();
 }
-$('na-area').onclick = () => buscarCategoria(categoria);
+$('na-area').onclick = () => mudarCategorias(ativas, true);
 for (const [id, campo, ler] of [['ordem', 'ordem', (x) => x.value], ['minimo', 'minimo', (x) => Number(x.value)], ['so-abertos', 'soAbertos', (x) => x.checked]]) {
   $(id).onchange = (e) => { filtro = { ...filtro, [campo]: ler(e.target) }; desenhar(); };
 }
@@ -1028,7 +1046,7 @@ $('busca').onsubmit = async (e) => {
   try {
     $('contagem').textContent = '';
     resultados = await cliente.buscarLugares($('texto').value);
-    [categoria, ficha] = [null, null];
+    [ativas, ficha] = [[], null];
     desenhar();
     const pontos = resultadosVisiveis().filter(([r]) => r.doGoogle).map(([r]) => posicaoDe(r.doGoogle));
     if (pontos.length) ruas?.enquadrar(pontos);
