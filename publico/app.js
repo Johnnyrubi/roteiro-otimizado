@@ -79,6 +79,7 @@ let ativas = []; // índices das categorias ligadas
 /** Consultas feitas: { cat, texto, area, dentro, itens, proxima }. cat é null na busca por texto. */
 let consultas = [];
 let buscando = false;
+let eu = null; // { lat, lng } da pessoa, só se ela permitir; não é guardado
 let ficha = null; // { id, dados?, erro? } do lugar aberto sobre o mapa
 const semanasAbertas = new Set();
 let historico = [];
@@ -155,7 +156,7 @@ const cliente = {
     const locais = await clienteDeExemplo.buscarLugares(texto);
     if (texto.trim().length < 3) return locais;
     try {
-      return [...locais, ...await buscarNoOsm(texto, lidos?.partida)];
+      return [...locais, ...await buscarNoOsm(texto, eu ?? lidos?.partida)];
     } catch (erro) {
       if (locais.length) return locais;
       throw new Error('Não consegui buscar nesta rede. Tente outra conexão ou cole o link do lugar no Google Maps.', { cause: erro });
@@ -163,9 +164,9 @@ const cliente = {
   },
 };
 
-/** Área do mapa na tela; sem mapa, os arredores do ponto de saída. Nunca menor que uns 3 km. */
+/** Área do mapa na tela; sem mapa, os arredores da pessoa ou do ponto de saída. Nunca menor que uns 3 km. */
 function areaDeBusca() {
-  const { lat = -8.063, lng = -34.871 } = lidos?.partida ?? {};
+  const { lat = -8.063, lng = -34.871 } = eu ?? lidos?.partida ?? {};
   const a = ruas?.area() ?? { sul: lat, norte: lat, oeste: lng, leste: lng };
   const folga = (de, ate) => Math.max(0, 0.03 - (ate - de)) / 2;
   const [v, h] = [folga(a.sul, a.norte), folga(a.oeste, a.leste)];
@@ -442,6 +443,7 @@ const hojeEm = (d) => {
 };
 const posicaoDe = (d) => ({ id: d.id, lat: d.location?.latitude, lng: d.location?.longitude });
 const kmDaSaida = (d) => (lidos?.partida ? trajetoAPe(lidos.partida, posicaoDe(d)).km : 0);
+const kmDeMim = (d) => trajetoAPe(eu, posicaoDe(d)).km;
 const emKm = (km) => `${km.toFixed(1).replace('.', ',')} km`;
 function textoDoPreco(d) {
   const faixa = faixaDePreco(d);
@@ -452,12 +454,12 @@ function textoDoPreco(d) {
 /** Resultados na ordem e com os filtros escolhidos: [resultado, posição original]. */
 function resultadosVisiveis() {
   if (!resultados.some((r) => r.doGoogle)) return resultados.map((r, i) => [r, i]);
-  return classificar(resultados.map((r) => r.doGoogle), { ...filtro, distancia: kmDaSaida }).map((i) => [resultados[i], i]);
+  return classificar(resultados.map((r) => r.doGoogle), { ...filtro, ...(filtro.ordem === 'mim' ? { ordem: 'perto', distancia: kmDeMim } : { distancia: kmDaSaida }) }).map((i) => [resultados[i], i]);
 }
 
 function linhaDoResultado([x, i], cheio) {
   const d = x.doGoogle;
-  const detalhes = d ? `<span class="s">${[avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), textoDoPreco(d), `${emKm(kmDaSaida(d))} da saída`].filter(Boolean).join(' · ')}</span><br><span class="s">${textoDaSituacao(d)}</span><br>` : '';
+  const detalhes = d ? `<span class="s">${[avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), textoDoPreco(d), `${emKm(kmDaSaida(d))} da saída`, eu && `${emKm(kmDeMim(d))} de você`].filter(Boolean).join(' · ')}</span><br><span class="s">${textoDaSituacao(d)}</span><br>` : '';
   const nome = d || x.dados ? `<button type="button" class="nome-lugar" data-a="ver-${i}">${esc(x.nome)}</button>` : esc(x.nome);
   return `<li class="linha"><div><h3>${nome}</h3>${detalhes}<span class="s">${esc(x.endereco)}${x.semHorario && !d ? '. Sem horário' : ''}</span></div>
     ${x.hotel ? '' : `<button type="button" data-a="por-${i}" ${cheio ? 'disabled' : ''}>Adicionar</button>`}
@@ -808,6 +810,7 @@ async function abrirRuas(chaveDoMapa) {
     ruas = await (exemplo ? mapaLivre($('ruas')) : mapaGoogle($('ruas'), chaveDoMapa, (id) => abrirFicha(id)));
     document.querySelector('.mapa').classList.add('com-ruas');
     $('ferramentas').hidden = false;
+    if (eu) ruas.eu(eu);
     if (exemplo) $('fonte').textContent = $('fonte').textContent.replace(' O mapa é esquemático.', '');
     desenharRuas();
   } catch (erro) {
@@ -1090,7 +1093,41 @@ function mudarCategorias(novas) {
 $('na-area').onclick = () => naArea(faltamNaArea());
 $('mostrar-mais').onclick = () => buscarListas(paraMostrarMais());
 
-$('ordem').onchange = (e) => { filtro = { ...filtro, ordem: e.target.value }; desenhar(); };
+// ---------- localização ----------
+/** Pede a posição ao navegador, que pergunta à pessoa. */
+function localizar() {
+  return new Promise((ok, falha) => {
+    if (!navigator.geolocation) { falha(new Error('Este navegador não informa a localização.')); return; }
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      eu = { lat: Number(coords.latitude.toFixed(5)), lng: Number(coords.longitude.toFixed(5)) };
+      ruas?.eu(eu);
+      ok(eu);
+    }, (e) => falha(new Error(e.code === 1
+      ? 'A localização está bloqueada. Libere o acesso nas permissões do site no navegador e tente de novo.'
+      : 'Não consegui obter sua localização agora. Tente de novo.')), { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 });
+  });
+}
+async function comLocalizacao(botao, fazer) {
+  mostrarErro('');
+  botao.disabled = true;
+  try { await localizar(); fazer(); } catch (erro) { mostrarErro(erro.message); }
+  botao.disabled = false;
+}
+/** Leva o mapa para cerca de 1,5 km em volta da pessoa. */
+function irAteMim() {
+  ruas?.enquadrar([{ lat: eu.lat - 0.012, lng: eu.lng - 0.012 }, { lat: eu.lat + 0.012, lng: eu.lng + 0.012 }]);
+}
+$('perto-de-mim').onclick = (e) => comLocalizacao(e.target, () => {
+  aba = 'lugares';
+  filtro = { ...filtro, ordem: 'mim' };
+  irAteMim();
+  desenhar();
+});
+$('ordem').onchange = (e) => {
+  const ordem = e.target.value;
+  const aplicar = () => { filtro = { ...filtro, ordem }; desenhar(); };
+  if (ordem === 'mim' && !eu) { $('ordem').value = filtro.ordem; comLocalizacao(e.target, aplicar); } else aplicar();
+};
 for (const id of ['preco-de', 'preco-ate']) {
   $(id).onchange = () => {
     const [de, ate] = ['preco-de', 'preco-ate'].map((x) => ($(x).value === '' ? undefined : Math.max(0, Number($(x).value))));

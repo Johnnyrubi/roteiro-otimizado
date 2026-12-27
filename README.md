@@ -175,5 +175,6 @@ O servidor usado é público, mantido pela FOSSGIS, e **não pode ficar atrás d
 - Dá para ligar várias categorias juntas: cada uma gasta uma consulta `listas` por área, e "Buscar nesta área" gasta uma por categoria que ainda falta nela. Religar na mesma área não gasta.
 - "Mostrar mais" pede a página seguinte, de até 20 lugares, e gasta uma consulta. O Google para em 60 por busca.
 - O filtro de preço usa `priceRange`, que muitos lugares não têm: eles ficam de fora quando o filtro está ligado.
+- A localização só é pedida ao tocar em um botão. Ela não é guardada.
 - A busca por categoria ou nome usa uma consulta `listas` (Text Search, até 20 lugares com nota e horário). Adicionar um lugar da lista não gasta leitura de `detalhes`; clicar em um ponto do mapa do Google gasta uma.
 - `.github/workflows/servidor.yml` publica a função quando o código do servidor muda. Precisa do segredo `SUPABASE_ACCESS_TOKEN` no GitHub. Mudanças no banco (`supabase/migrations`) são aplicadas à mão.
