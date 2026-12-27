@@ -49,11 +49,13 @@ test('lista: uma consulta com área, nota e horário', async () => {
   let pedido;
   const cliente = criarClienteGoogle({ chave: 'k', fetch: async (url, o) => { pedido = { url, ...o, body: JSON.parse(o.body) }; return Response.json({ places: [{ id: 'a' }] }); } });
   const area = lerArea('-8.1,-34.95,-8,-34.85');
-  assert.deepEqual(await cliente.listar('padarias', { area, dentro: true }), [{ id: 'a' }]);
+  assert.deepEqual(await cliente.listar('padarias', { area, dentro: true }), { lugares: [{ id: 'a' }], proxima: null });
   assert.match(pedido.url, /places:searchText$/);
   assert.deepEqual(pedido.body.locationRestriction.rectangle.low, { latitude: -8.1, longitude: -34.95 });
   for (const campo of ['places.rating', 'places.regularOpeningHours.periods']) assert.ok(pedido.headers['X-Goog-FieldMask'].split(',').includes(campo));
-  await cliente.listar('padarias', { area });
+  assert.ok(pedido.headers['X-Goog-FieldMask'].split(',').includes('nextPageToken'));
+  await cliente.listar('padarias', { area, pagina: 'tk' });
+  assert.equal(pedido.body.pageToken, 'tk');
   assert.ok(pedido.body.locationBias && !pedido.body.locationRestriction);
   assert.equal(cliente.uso.listas, 2);
 });

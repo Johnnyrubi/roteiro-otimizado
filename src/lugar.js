@@ -46,7 +46,10 @@ export function situacao(lugar, agora = new Date()) {
 const VOTOS_INICIAIS = 50;
 const NOTA_INICIAL = 4;
 
-/** Filtra e ordena índices de lugares. ordem: "nota", "perto" ou "google" (a original). */
+/**
+ * Filtra e ordena índices de lugares. ordem: "nota", "perto" (usa `distancia`)
+ * ou "google" (a original).
+ */
 export function classificar(lugares, { ordem = 'nota', minimo = 0, soAbertos = false, distancia, agora = new Date() } = {}) {
   const peso = ({ rating, userRatingCount: n = 0 }) => (rating ? (rating * n + NOTA_INICIAL * VOTOS_INICIAIS) / (n + VOTOS_INICIAIS) : 0);
   const indices = lugares.map((_, i) => i)

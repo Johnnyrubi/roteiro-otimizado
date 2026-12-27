@@ -93,17 +93,19 @@ export function criarClienteGoogle({
     /**
      * Até 20 lugares por texto ou categoria ("padarias"), já com nota e horários.
      * area: { sul, oeste, norte, leste }. Com `dentro`, só o que está na área; sem, dá preferência a ela.
+     * Devolve { lugares, proxima }. Para ver mais (até 60 no total), repita o pedido com `pagina: proxima`.
      */
-    async listar(texto, { area, dentro = false } = {}) {
-      if (!texto?.trim()) return [];
+    async listar(texto, { area, dentro = false, pagina } = {}) {
+      if (!texto?.trim()) return { lugares: [], proxima: null };
       const rectangle = area && {
         low: { latitude: area.sul, longitude: area.oeste }, high: { latitude: area.norte, longitude: area.leste },
       };
-      const dados = await chamar('listas', `${PLACES}/places:searchText`, CAMPOS_LUGAR.map((c) => `places.${c}`).join(','), {
+      const dados = await chamar('listas', `${PLACES}/places:searchText`, ['nextPageToken', ...CAMPOS_LUGAR.map((c) => `places.${c}`)].join(','), {
         textQuery: texto, languageCode: idioma, regionCode: regiao, pageSize: 20,
         ...(rectangle && { [dentro ? 'locationRestriction' : 'locationBias']: { rectangle } }),
+        ...(pagina && { pageToken: pagina }),
       });
-      return dados.places ?? [];
+      return { lugares: dados.places ?? [], proxima: dados.nextPageToken || null };
     },
 
     /** Endereço, localização, horários, nota e contato de um lugar. */

@@ -7,7 +7,7 @@ function montar(extra = {}) {
   const feitas = [];
   const google = {
     buscarLugares: async (t) => { feitas.push(t); return [{ nome: t }]; },
-    listar: async (t, o) => { feitas.push([t, o.dentro]); return []; },
+    listar: async (t, o) => { feitas.push([t, o.dentro]); return { lugares: [{ id: 'a' }], proxima: o.pagina ?? 'tk' }; },
     detalhes: async (id) => { feitas.push(id); return { id }; },
     tracado: async (p) => { feitas.push(p.length); return ['x']; },
   };
@@ -105,4 +105,12 @@ test('conta: entra sem cadastro, reaproveita, renova uma vez e recria se a entra
   renova = false;
   assert.deepEqual(await conta.pedir('estado'), { acesso: 'Bearer a3' });
   assert.equal(quantas('signup'), 2);
+});
+
+test('servidor: a lista traz a próxima página só para quem pede', async () => {
+  const { pedir } = montar();
+  const q = 'listar?q=cafeterias&area=-8.1,-34.9,-8,-34.8';
+  assert.deepEqual(await (await pedir(q)).json(), [{ id: 'a' }]);
+  assert.deepEqual(await (await pedir(`${q}&paginas=1&pagina=p2`)).json(), { lugares: [{ id: 'a' }], proxima: 'p2' });
+  assert.equal((await pedir(`${q}&pagina=${'x'.repeat(4001)}`)).status, 400);
 });

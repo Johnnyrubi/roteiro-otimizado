@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { criarClienteGoogle, MAX_LUGARES } from './src/index.js';
-import { lerArea } from './src/google/area.js';
+import { lerPedidoDeLista } from './src/google/area.js';
 
 try { process.loadEnvFile(); } catch { /* sem .env */ }
 
@@ -35,10 +35,9 @@ const servidor = createServer(async (req, res) => {
         return json(200, await google.buscarLugares(texto));
       }
       if (url.pathname === '/api/listar') {
-        const texto = (url.searchParams.get('q') ?? '').slice(0, 120);
-        const area = lerArea(url.searchParams.get('area'));
-        if (!texto.trim() || !area) return json(400, { erro: 'Busca inválida.' });
-        return json(200, await google.listar(texto, { area, dentro: url.searchParams.get('dentro') === '1' }));
+        const pedido = lerPedidoDeLista(url.searchParams);
+        if (!pedido) return json(400, { erro: 'Busca inválida.' });
+        return json(200, await google.listar(pedido.texto, pedido));
       }
       if (url.pathname === '/api/detalhes') {
         const id = url.searchParams.get('id') ?? '';

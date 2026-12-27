@@ -1,4 +1,4 @@
-import { lerArea } from '../../../src/google/area.js';
+import { lerPedidoDeLista } from '../../../src/google/area.js';
 
 // Limites por visitante e do app inteiro. Os mensais ficam abaixo da cota gratuita do
 // Google: 10.000 buscas, 1.000 listas, 1.000 detalhes, 10.000 rotas e 10.000 mapas.
@@ -65,11 +65,14 @@ export function criarServico({ google, chaveDoMapa, usuarioDe, consumir, registr
         tipo = 'buscas';
         consultar = () => google.buscarLugares(texto);
       } else if (acao === 'listar') {
-        const texto = (url.searchParams.get('q') ?? '').trim().slice(0, 120);
-        const area = lerArea(url.searchParams.get('area'));
-        if (!texto || !area) return json(400, { erro: 'Busca inválida.' });
+        const pedido = lerPedidoDeLista(url.searchParams);
+        if (!pedido) return json(400, { erro: 'Busca inválida.' });
         tipo = 'listas';
-        consultar = () => google.listar(texto, { area, dentro: url.searchParams.get('dentro') === '1' });
+        // Sem `paginas`, responde só a lista, como espera a versão anterior do site.
+        consultar = async () => {
+          const r = await google.listar(pedido.texto, pedido);
+          return url.searchParams.get('paginas') === '1' ? r : r.lugares;
+        };
       } else if (acao === 'detalhes') {
         const id = url.searchParams.get('id') ?? '';
         if (!/^[\w-]{10,400}$/.test(id)) return json(400, { erro: 'Lugar inválido.' });
