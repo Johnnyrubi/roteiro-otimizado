@@ -1,5 +1,5 @@
 import {
-  avaliarOrdem, classificar, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, precoDaCorrida, proximosDias, situacao, trajetoAPe, trajetosPorCoordenadas,
+  avaliarOrdem, classificar, faixaDePreco, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, precoDaCorrida, proximosDias, situacao, trajetoAPe, trajetosPorCoordenadas,
 } from './src/index.js';
 import { buscarNoOsm, lerLinkDoMaps, resultadoDoLink } from './busca.js';
 import { clienteDeExemplo, roteirosDeExemplo } from './exemplo.js';
@@ -74,7 +74,7 @@ let google = null; // cliente do Google, pelo servidor
 let exemplo = true; // sem Google: exemplos, OpenStreetMap e links
 const abertos = new Set(); // lugares com o horário aberto para edição
 let resultados = [];
-let filtro = { ordem: 'nota', minimo: 0, soAbertos: false };
+let filtro = { ordem: 'nota', minimo: 0, soAbertos: false, preco: null };
 let ativas = []; // índices das categorias ligadas
 /** Consultas feitas: { cat, texto, area, dentro, itens, proxima }. cat é null na busca por texto. */
 let consultas = [];
@@ -443,6 +443,11 @@ const hojeEm = (d) => {
 const posicaoDe = (d) => ({ id: d.id, lat: d.location?.latitude, lng: d.location?.longitude });
 const kmDaSaida = (d) => (lidos?.partida ? trajetoAPe(lidos.partida, posicaoDe(d)).km : 0);
 const emKm = (km) => `${km.toFixed(1).replace('.', ',')} km`;
+function textoDoPreco(d) {
+  const faixa = faixaDePreco(d);
+  if (!faixa) return PRECOS[d.priceLevel];
+  return faixa.ate === null ? `a partir de R$ ${faixa.de}` : `R$ ${faixa.de} a ${faixa.ate}`;
+}
 
 /** Resultados na ordem e com os filtros escolhidos: [resultado, posição original]. */
 function resultadosVisiveis() {
@@ -452,7 +457,7 @@ function resultadosVisiveis() {
 
 function linhaDoResultado([x, i], cheio) {
   const d = x.doGoogle;
-  const detalhes = d ? `<span class="s">${[avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), PRECOS[d.priceLevel], `${emKm(kmDaSaida(d))} da saída`].filter(Boolean).join(' · ')}</span><br><span class="s">${textoDaSituacao(d)}</span><br>` : '';
+  const detalhes = d ? `<span class="s">${[avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), textoDoPreco(d), `${emKm(kmDaSaida(d))} da saída`].filter(Boolean).join(' · ')}</span><br><span class="s">${textoDaSituacao(d)}</span><br>` : '';
   const nome = d || x.dados ? `<button type="button" class="nome-lugar" data-a="ver-${i}">${esc(x.nome)}</button>` : esc(x.nome);
   return `<li class="linha"><div><h3>${nome}</h3>${detalhes}<span class="s">${esc(x.endereco)}${x.semHorario && !d ? '. Sem horário' : ''}</span></div>
     ${x.hotel ? '' : `<button type="button" data-a="por-${i}" ${cheio ? 'disabled' : ''}>Adicionar</button>`}
@@ -490,7 +495,7 @@ function desenharFicha() {
   const naLista = estado.escolhidos.some((l) => l.placeId === d.id);
   const site = /^https?:\/\//.test(d.websiteUri ?? '') ? d.websiteUri : null;
   const noMaps = /^https:\/\//.test(d.googleMapsUri ?? '') ? d.googleMapsUri : null;
-  const linha = [avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), PRECOS[d.priceLevel]].filter(Boolean).join(' · ');
+  const linha = [avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), textoDoPreco(d)].filter(Boolean).join(' · ');
   const contato = [
     d.nationalPhoneNumber && `<a href="tel:${esc(d.nationalPhoneNumber.replace(/[^\d+]/g, ''))}">${esc(d.nationalPhoneNumber)}</a>`,
     site && `<a href="${esc(site)}" target="_blank" rel="noopener">Site</a>`,
@@ -557,7 +562,8 @@ function desenharLugares() {
   $('so-abertos').checked = filtro.soAbertos;
   const visiveis = resultadosVisiveis();
   $('mostrar-mais').hidden = !paraMostrarMais().length;
-  if (comNotas) $('contagem').textContent = `${visiveis.length} de ${resultados.length} lugares. A classificação considera a nota e o número de avaliações. Dados: Google Maps.`;
+  const semPreco = filtro.preco ? resultados.filter((r) => r.doGoogle && !faixaDePreco(r.doGoogle)).length : 0;
+  if (comNotas) $('contagem').textContent = `${visiveis.length} de ${resultados.length} lugares. ${semPreco ? `${semPreco} sem preço no Google ficaram de fora. ` : ''}A classificação considera a nota e o número de avaliações. Dados: Google Maps.`;
   $('resultados').innerHTML = visiveis.filter(([x]) => !ids.has(x.placeId)).map((x) => linhaDoResultado(x, cheio)).join('');
   $('ver').textContent = ids.size ? `Ver rotas para ${ids.size} ${ids.size === 1 ? 'lugar' : 'lugares'}` : 'Ver rotas';
   $('ver').disabled = !ids.size || !estado.partida;
@@ -1085,6 +1091,13 @@ $('na-area').onclick = () => naArea(faltamNaArea());
 $('mostrar-mais').onclick = () => buscarListas(paraMostrarMais());
 
 $('ordem').onchange = (e) => { filtro = { ...filtro, ordem: e.target.value }; desenhar(); };
+for (const id of ['preco-de', 'preco-ate']) {
+  $(id).onchange = () => {
+    const [de, ate] = ['preco-de', 'preco-ate'].map((x) => ($(x).value === '' ? undefined : Math.max(0, Number($(x).value))));
+    filtro = { ...filtro, preco: de === undefined && ate === undefined ? null : { de, ate } };
+    desenhar();
+  };
+}
 for (const [id, campo, ler] of [['minimo', 'minimo', (x) => Number(x.value)], ['so-abertos', 'soAbertos', (x) => x.checked]]) {
   $(id).onchange = (e) => { filtro = { ...filtro, [campo]: ler(e.target) }; desenhar(); };
 }

@@ -47,13 +47,31 @@ const VOTOS_INICIAIS = 50;
 const NOTA_INICIAL = 4;
 
 /**
- * Filtra e ordena índices de lugares. ordem: "nota", "votos", "perto" (usa `distancia`)
- * ou "google" (a original).
+ * Faixa de preço em reais: { de, ate }. `ate` é null quando o Google diz só "a partir de".
+ * Devolve null se o lugar não tem faixa em reais.
  */
-export function classificar(lugares, { ordem = 'nota', minimo = 0, soAbertos = false, distancia, agora = new Date() } = {}) {
+export function faixaDePreco({ priceRange: { startPrice, endPrice } = {} }) {
+  if ((startPrice ?? endPrice)?.currencyCode !== 'BRL') return null;
+  const valor = (m) => (m ? Number(m.units ?? 0) + (m.nanos ?? 0) / 1e9 : null);
+  return { de: valor(startPrice) ?? 0, ate: valor(endPrice) };
+}
+
+/** A faixa inteira cabe no máximo e chega a passar do mínimo. Sem faixa informada, não cabe. */
+function cabeNoPreco(lugar, { de = 0, ate = Infinity }) {
+  const faixa = faixaDePreco(lugar);
+  if (!faixa) return false;
+  const topo = faixa.ate ?? Infinity;
+  return topo > de && (ate === Infinity || topo <= ate);
+}
+
+/**
+ * Filtra e ordena índices de lugares. ordem: "nota", "votos", "perto" (usa `distancia`)
+ * ou "google" (a original). preco: { de, ate }, em reais.
+ */
+export function classificar(lugares, { ordem = 'nota', minimo = 0, soAbertos = false, preco, distancia, agora = new Date() } = {}) {
   const peso = ({ rating, userRatingCount: n = 0 }) => (rating ? (rating * n + NOTA_INICIAL * VOTOS_INICIAIS) / (n + VOTOS_INICIAIS) : 0);
   const indices = lugares.map((_, i) => i)
-    .filter((i) => (lugares[i].rating ?? 0) >= minimo && (!soAbertos || situacao(lugares[i], agora)?.aberto));
+    .filter((i) => (lugares[i].rating ?? 0) >= minimo && (!preco || cabeNoPreco(lugares[i], preco)) && (!soAbertos || situacao(lugares[i], agora)?.aberto));
   if (ordem === 'nota') indices.sort((a, b) => peso(lugares[b]) - peso(lugares[a]));
   if (ordem === 'votos') indices.sort((a, b) => (lugares[b].userRatingCount ?? 0) - (lugares[a].userRatingCount ?? 0));
   if (ordem === 'perto' && distancia) indices.sort((a, b) => distancia(lugares[a]) - distancia(lugares[b]));

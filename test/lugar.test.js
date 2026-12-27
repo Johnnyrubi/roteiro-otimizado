@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classificar, criarClienteGoogle, proximosDias, situacao } from '../src/index.js';
+import { classificar, faixaDePreco, criarClienteGoogle, proximosDias, situacao } from '../src/index.js';
 import { lerArea } from '../src/google/area.js';
 
 const em = (hora, data = '2026-12-26') => new Date(`${data}T${hora}:00-03:00`); // sábado
@@ -64,7 +64,15 @@ test('área inválida é recusada', () => {
   for (const t of [null, '', '1,2,3', '1,,2,3', '5,0,1,1', '0,0,91,1', 'a,b,c,d']) assert.equal(lerArea(t), null, String(t));
 });
 
-test('ordena por número de avaliações', () => {
-  const lugares = [5, 90, undefined, 30].map((userRatingCount) => ({ userRatingCount }));
-  assert.deepEqual(classificar(lugares, { ordem: 'votos' }), [1, 3, 0, 2]);
+test('faixa de preço: filtra pelo que cabe no valor e ordena por número de avaliações', () => {
+  const brl = (n) => ({ currencyCode: 'BRL', units: String(n) });
+  const com = (de, ate, votos) => ({ userRatingCount: votos, priceRange: { startPrice: brl(de), ...(ate && { endPrice: brl(ate) }) } });
+  const lugares = [com(20, 40, 5), com(60, 80, 90), com(80, 100, 30), com(80, 120, 7), com(100, null, 1), { userRatingCount: 500 }];
+  const filtrar = (preco) => classificar(lugares, { ordem: 'google', preco });
+  assert.deepEqual(filtrar({ de: 60, ate: 100 }), [1, 2]);
+  assert.deepEqual(filtrar({ ate: 100 }), [0, 1, 2]);
+  assert.deepEqual(filtrar({ de: 100 }), [3, 4]);
+  assert.deepEqual(classificar(lugares, { ordem: 'votos' }), [5, 1, 2, 3, 0, 4]);
+  assert.deepEqual(faixaDePreco(lugares[4]), { de: 100, ate: null });
+  assert.equal(faixaDePreco({ priceRange: { startPrice: { currencyCode: 'USD', units: '5' } } }), null);
 });

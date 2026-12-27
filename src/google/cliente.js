@@ -7,7 +7,7 @@ const CAMPOS_LUGAR = [
   'utcOffsetMinutes', 'regularOpeningHours.periods',
   'currentOpeningHours.periods', 'currentOpeningHours.specialDays',
   // Mesma faixa de cobrança do horário (Enterprise): não encarecem a consulta.
-  'rating', 'userRatingCount', 'priceLevel', 'websiteUri', 'nationalPhoneNumber',
+  'rating', 'userRatingCount', 'priceLevel', 'priceRange', 'websiteUri', 'nationalPhoneNumber',
   'googleMapsUri', 'primaryTypeDisplayName',
 ];
 
