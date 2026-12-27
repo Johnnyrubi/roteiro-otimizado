@@ -1,5 +1,5 @@
 import {
-  avaliarOrdem, classificar, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, precoDaCorrida, proximosDias, situacao, trajetoAPe, trajetosPorCoordenadas,
+  avaliarOrdem, classificar, faixaDePreco, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, precoDaCorrida, proximosDias, situacao, trajetoAPe, trajetosPorCoordenadas,
 } from './src/index.js';
 import { buscarNoOsm, lerLinkDoMaps, resultadoDoLink } from './busca.js';
 import { clienteDeExemplo, roteirosDeExemplo } from './exemplo.js';
@@ -42,9 +42,10 @@ const MAX_NA_VIAGEM = 30;
 const MAX_DIAS = 7;
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const TODOS_OS_DIAS = [0, 1, 2, 3, 4, 5, 6];
-const CATEGORIAS = [
-  ['Cafeterias', 'cafeterias'], ['Padarias', 'padarias'], ['Restaurantes', 'restaurantes'], ['Centros culturais', 'centros culturais'],
-  ['Museus', 'museus'], ['Parques', 'parques'], ['Bares', 'bares'], ['Pontos turísticos', 'pontos turísticos'],
+const CATEGORIAS = [ // [nome, busca no Google, ícone]
+  ['Cafeterias', 'cafeterias', '☕'], ['Padarias', 'padarias', '🥖'], ['Farmácias', 'farmácias', '💊'], ['Museus', 'museus', '🏛️'],
+  ['Restaurantes', 'restaurantes', '🍽️'], ['Centros culturais', 'centros culturais', '🎭'], ['Parques', 'parques', '🌳'],
+  ['Bares', 'bares', '🍺'], ['Pontos turísticos', 'pontos turísticos', '📷'],
 ];
 const PRECOS = { PRICE_LEVEL_INEXPENSIVE: 'R$', PRICE_LEVEL_MODERATE: 'R$$', PRICE_LEVEL_EXPENSIVE: 'R$$$', PRICE_LEVEL_VERY_EXPENSIVE: 'R$$$$' };
 const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:00', fecha: '18:00' }] };
@@ -73,8 +74,14 @@ let google = null; // cliente do Google, pelo servidor
 let exemplo = true; // sem Google: exemplos, OpenStreetMap e links
 const abertos = new Set(); // lugares com o horário aberto para edição
 let resultados = [];
-let filtro = { ordem: 'nota', minimo: 0, soAbertos: false };
-let categoria = null; // índice da categoria buscada, para repetir em outra área
+let filtro = { ordem: 'nota', minimo: 0, soAbertos: false, preco: null };
+let ativas = []; // índices das categorias ligadas
+/** Consultas feitas: { cat, texto, area, dentro, itens, proxima }. cat é null na busca por texto. */
+let consultas = [];
+const AUTO_POR_DIA = 25; // buscas ao mover o mapa; o servidor aceita 40 listas por pessoa por dia
+let autoParou = false; // uma falha desliga a busca automática até a pessoa pedir de novo
+let buscando = false;
+let eu = null; // { lat, lng } da pessoa, só se ela permitir; não é guardado
 let ficha = null; // { id, dados?, erro? } do lugar aberto sobre o mapa
 const semanasAbertas = new Set();
 let historico = [];
@@ -117,7 +124,12 @@ const pedirLocal = (acao, parametros) => pedir(`./api/${acao}?${new URLSearchPar
 const clienteDoServidor = (pedirA) => ({
   buscarLugares: (texto) => pedirA('buscar', { q: texto }),
   detalhes: (id) => pedirA('detalhes', { id }),
-  listar: (texto, { sul, oeste, norte, leste }, dentro) => pedirA('listar', { q: texto, area: [sul, oeste, norte, leste].map((x) => x.toFixed(5)).join(','), dentro: dentro ? 1 : 0 }),
+  async listar(texto, { sul, oeste, norte, leste }, dentro, pagina) {
+    const r = await pedirA('listar', {
+      q: texto, area: [sul, oeste, norte, leste].map((x) => x.toFixed(5)).join(','), dentro: dentro ? 1 : 0, paginas: 1, ...(pagina && { pagina }),
+    });
+    return Array.isArray(r) ? { lugares: r, proxima: null } : r; // servidor ainda na versão anterior
+  },
   tracado: (pontos) => pedirA('tracado', { pontos: pontos.map(pontoDe).join(';') }),
 });
 
@@ -142,11 +154,11 @@ const cliente = {
     if (link?.curto) throw new Error('Esse link é curto e não traz o lugar. Abra-o e copie o endereço completo da barra do navegador.');
     if (link?.incompleto) throw new Error('Esse link não mostra um lugar. No Google Maps, clique no lugar e copie o endereço da barra do navegador.');
     if (link) return [resultadoDoLink(link)];
-    if (google) return texto.trim() ? listarNoGoogle(texto, false) : [];
+    if (google) return texto.trim() ? buscarTextoNoGoogle(texto) : [];
     const locais = await clienteDeExemplo.buscarLugares(texto);
     if (texto.trim().length < 3) return locais;
     try {
-      return [...locais, ...await buscarNoOsm(texto, lidos?.partida)];
+      return [...locais, ...await buscarNoOsm(texto, eu ?? lidos?.partida)];
     } catch (erro) {
       if (locais.length) return locais;
       throw new Error('Não consegui buscar nesta rede. Tente outra conexão ou cole o link do lugar no Google Maps.', { cause: erro });
@@ -154,30 +166,38 @@ const cliente = {
   },
 };
 
-/** Área do mapa na tela; sem mapa, os arredores do ponto de saída. Nunca menor que uns 3 km. */
+/** Área do mapa na tela; sem mapa, os arredores da pessoa ou do ponto de saída. Nunca menor que uns 3 km. */
 function areaDeBusca() {
-  const { lat = -8.063, lng = -34.871 } = lidos?.partida ?? {};
+  const { lat = -8.063, lng = -34.871 } = eu ?? lidos?.partida ?? {};
   const a = ruas?.area() ?? { sul: lat, norte: lat, oeste: lng, leste: lng };
   const folga = (de, ate) => Math.max(0, 0.03 - (ate - de)) / 2;
   const [v, h] = [folga(a.sul, a.norte), folga(a.oeste, a.leste)];
   return { sul: a.sul - v, norte: a.norte + v, oeste: a.oeste - h, leste: a.leste + h };
 }
 
+const itemDoGoogle = (l) => {
+  lidosDoGoogle.set(l.id, Promise.resolve(l)); // adicionar um destes não gasta outra leitura
+  return { placeId: l.id, nome: l.displayName?.text ?? 'Lugar sem nome', endereco: l.formattedAddress ?? '', doGoogle: l, semHorario: !l.regularOpeningHours };
+};
+/** Faz uma consulta, ou pede a página seguinte de uma já feita. Cada chamada gasta uma lista. */
+async function consultar(c) {
+  const { lugares, proxima } = await google.listar(c.texto, c.area, c.dentro, c.proxima);
+  const novos = lugares.filter((l) => l.businessStatus !== 'CLOSED_PERMANENTLY').map(itemDoGoogle);
+  return { ...c, itens: [...(c.itens ?? []), ...novos], proxima };
+}
+let textoAtual = null; // a consulta por texto que está na tela
 /** Lista com nota e horário. Se o limite de listas acabar, busca só pelo nome. */
-async function listarNoGoogle(texto, dentro) {
-  let lugares;
+async function buscarTextoNoGoogle(texto) {
+  textoAtual = null;
   try {
-    lugares = await google.listar(texto, areaDeBusca(), dentro);
+    textoAtual = await consultar({ cat: null, texto, area: areaDeBusca(), dentro: false });
   } catch (erro) {
-    if (dentro) throw erro;
     const nomes = await google.buscarLugares(texto).catch(() => { throw erro; });
     $('contagem').textContent = 'A lista com notas não está disponível agora. Estes resultados são só pelo nome.';
     return nomes;
   }
-  return lugares.filter((l) => l.businessStatus !== 'CLOSED_PERMANENTLY').map((l) => {
-    lidosDoGoogle.set(l.id, Promise.resolve(l)); // adicionar um destes não gasta outra leitura
-    return { placeId: l.id, nome: l.displayName?.text ?? 'Lugar sem nome', endereco: l.formattedAddress ?? '', doGoogle: l, semHorario: !l.regularOpeningHours };
-  });
+  consultas = [textoAtual];
+  return textoAtual.itens;
 }
 
 // ---------- cálculo ----------
@@ -361,7 +381,7 @@ function guardarHistorico() {
 function abrirRoteiro(id) {
   estado = roteiros.find((r) => r.id === id) ?? roteiros[0];
   resultados = [];
-  categoria = null;
+  [ativas, consultas] = [[], []];
   ficha = null;
   $('contagem').textContent = '';
   atualizar();
@@ -425,16 +445,23 @@ const hojeEm = (d) => {
 };
 const posicaoDe = (d) => ({ id: d.id, lat: d.location?.latitude, lng: d.location?.longitude });
 const kmDaSaida = (d) => (lidos?.partida ? trajetoAPe(lidos.partida, posicaoDe(d)).km : 0);
+const kmDeMim = (d) => trajetoAPe(eu, posicaoDe(d)).km;
+const emKm = (km) => `${km.toFixed(1).replace('.', ',')} km`;
+function textoDoPreco(d) {
+  const faixa = faixaDePreco(d);
+  if (!faixa) return PRECOS[d.priceLevel];
+  return faixa.ate === null ? `a partir de R$ ${faixa.de}` : `R$ ${faixa.de} a ${faixa.ate}`;
+}
 
 /** Resultados na ordem e com os filtros escolhidos: [resultado, posição original]. */
 function resultadosVisiveis() {
   if (!resultados.some((r) => r.doGoogle)) return resultados.map((r, i) => [r, i]);
-  return classificar(resultados.map((r) => r.doGoogle), { ...filtro, distancia: kmDaSaida }).map((i) => [resultados[i], i]);
+  return classificar(resultados.map((r) => r.doGoogle), { ...filtro, ...(filtro.ordem === 'mim' ? { ordem: 'perto', distancia: kmDeMim } : { distancia: kmDaSaida }) }).map((i) => [resultados[i], i]);
 }
 
 function linhaDoResultado([x, i], cheio) {
   const d = x.doGoogle;
-  const detalhes = d ? `<span class="s">${[avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), PRECOS[d.priceLevel], `${kmDaSaida(d).toFixed(1).replace('.', ',')} km da saída`].filter(Boolean).join(' · ')}</span><br><span class="s">${textoDaSituacao(d)}</span><br>` : '';
+  const detalhes = d ? `<span class="s">${[avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), textoDoPreco(d), `${emKm(kmDaSaida(d))} da saída`, eu && `${emKm(kmDeMim(d))} de você`].filter(Boolean).join(' · ')}</span><br><span class="s">${textoDaSituacao(d)}</span><br>` : '';
   const nome = d || x.dados ? `<button type="button" class="nome-lugar" data-a="ver-${i}">${esc(x.nome)}</button>` : esc(x.nome);
   return `<li class="linha"><div><h3>${nome}</h3>${detalhes}<span class="s">${esc(x.endereco)}${x.semHorario && !d ? '. Sem horário' : ''}</span></div>
     ${x.hotel ? '' : `<button type="button" data-a="por-${i}" ${cheio ? 'disabled' : ''}>Adicionar</button>`}
@@ -472,7 +499,7 @@ function desenharFicha() {
   const naLista = estado.escolhidos.some((l) => l.placeId === d.id);
   const site = /^https?:\/\//.test(d.websiteUri ?? '') ? d.websiteUri : null;
   const noMaps = /^https:\/\//.test(d.googleMapsUri ?? '') ? d.googleMapsUri : null;
-  const linha = [avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), PRECOS[d.priceLevel]].filter(Boolean).join(' · ');
+  const linha = [avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), textoDoPreco(d)].filter(Boolean).join(' · ');
   const contato = [
     d.nationalPhoneNumber && `<a href="tel:${esc(d.nationalPhoneNumber.replace(/[^\d+]/g, ''))}">${esc(d.nationalPhoneNumber)}</a>`,
     site && `<a href="${esc(site)}" target="_blank" rel="noopener">Site</a>`,
@@ -528,17 +555,19 @@ function desenharLugares() {
         <div class="campos">${hora('abre', 0, 'Abre')}${hora('fecha', 0, 'Fecha')}${hora('abre', 1, 'Reabre (se fechar no meio)')}${hora('fecha', 1, 'Fecha de novo')}</div>
         ${l.horario && !l.suposto ? `<button type="button" data-a="original-${i}">Voltar ao original</button>` : ''}</details></li>`;
   }).join('') || '<li class="linha s">Nenhum lugar ainda. Busque acima para adicionar.</li>';
-  $('dica').textContent = google ? 'Toque em uma categoria para ver o que há na área do mapa, ou busque por nome, como "padaria em Olinda". Toque em um ponto do mapa para ver detalhes.'
+  $('dica').textContent = google ? 'Ligue uma ou mais categorias. Ao mover o mapa, a nova área é buscada. Ou procure por nome, como "padaria em Olinda". Toque em um ponto do mapa para ver detalhes.'
     : 'Busca nos exemplos e no OpenStreetMap. Não achou? Encontre o lugar no Google Maps e cole aqui o endereço da página.';
   $('categorias').hidden = !google;
-  $('categorias').innerHTML = google ? CATEGORIAS.map(([nome], i) => `<button type="button" data-a="categoria-${i}" aria-pressed="${i === categoria}">${nome}</button>`).join('') : '';
+  $('categorias').innerHTML = google ? CATEGORIAS.map(([nome, , icone], i) => `<button type="button" data-a="categoria-${i}" aria-pressed="${ativas.includes(i)}"><span aria-hidden="true">${icone}</span> ${nome}</button>`).join('') : '';
   const comNotas = resultados.some((r) => r.doGoogle);
   $('filtros').hidden = !comNotas;
   $('ordem').value = filtro.ordem;
   $('minimo').value = filtro.minimo;
   $('so-abertos').checked = filtro.soAbertos;
   const visiveis = resultadosVisiveis();
-  if (comNotas) $('contagem').textContent = `${visiveis.length} de ${resultados.length} lugares. A classificação considera a nota e o número de avaliações. Dados: Google Maps.`;
+  $('mostrar-mais').hidden = !paraMostrarMais().length;
+  const semPreco = filtro.preco ? resultados.filter((r) => r.doGoogle && !faixaDePreco(r.doGoogle)).length : 0;
+  if (comNotas) $('contagem').textContent = `${visiveis.length} de ${resultados.length} lugares. ${semPreco ? `${semPreco} sem preço no Google ficaram de fora. ` : ''}A classificação considera a nota e o número de avaliações. Dados: Google Maps.`;
   $('resultados').innerHTML = visiveis.filter(([x]) => !ids.has(x.placeId)).map((x) => linhaDoResultado(x, cheio)).join('');
   $('ver').textContent = ids.size ? `Ver rotas para ${ids.size} ${ids.size === 1 ? 'lugar' : 'lugares'}` : 'Ver rotas';
   $('ver').disabled = !ids.size || !estado.partida;
@@ -715,9 +744,10 @@ const chaveDoTracado = (de, para) => `${pontoDe(de)}>${pontoDe(para)}`;
 const explorando = () => aba === 'lugares' && resultados.some((r) => r.doGoogle);
 /** Resultados da busca sobre o mapa, com a nota. Os que já estão no roteiro têm o alfinete da parada. */
 function desenharAchados() {
-  $('na-area').hidden = !(explorando() && categoria !== null);
+  $('na-area').hidden = !(aba === 'lugares' && faltamNaArea().length);
   const ids = new Set(estado.escolhidos.map((l) => l.placeId));
-  const lugares = explorando() ? resultadosVisiveis().filter(([r]) => !ids.has(r.placeId)).map(([{ doGoogle: d }]) => ({
+  const lugares = explorando() ? resultadosVisiveis().filter(([r]) => !ids.has(r.placeId)).map(([{ doGoogle: d, icone }]) => ({
+    icone,
     ...posicaoDe(d), nome: d.displayName?.text ?? '', nota: d.rating && nota1(d.rating), ativo: d.id === ficha?.id,
   })) : [];
   ruas.achados({ lugares, aoTocar: (id) => abrirFicha(id) });
@@ -782,6 +812,8 @@ async function abrirRuas(chaveDoMapa) {
     ruas = await (exemplo ? mapaLivre($('ruas')) : mapaGoogle($('ruas'), chaveDoMapa, (id) => abrirFicha(id)));
     document.querySelector('.mapa').classList.add('com-ruas');
     $('ferramentas').hidden = false;
+    if (eu) ruas.eu(eu);
+    ruas.aoMover(aoMoverMapa);
     if (exemplo) $('fonte').textContent = $('fonte').textContent.replace(' O mapa é esquemático.', '');
     desenharRuas();
   } catch (erro) {
@@ -873,7 +905,7 @@ const acoes = {
   fichapor: () => { const { semHorario, ...l } = itemDaFicha(); mudar({ escolhidos: [...estado.escolhidos, { ...l, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }] }); },
   fichatirar: () => mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== ficha.id) }),
   fichasair: () => { const { placeId, nome, dados } = itemDaFicha(); mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} }); },
-  categoria: (i) => buscarCategoria(i),
+  categoria: (i) => mudarCategorias(ativas.includes(i) ? ativas.filter((x) => x !== i) : [...ativas, i]),
   sair: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} }); },
   terminar: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ chegada: { placeId, nome, dados }, plano: null }); },
   mesma: () => mudar({ chegada: null, plano: null }),
@@ -996,25 +1028,147 @@ $('escolhidos').addEventListener('change', (e) => {
 $('desativar').onclick = () => { conta.sair(); location.reload(); };
 $('transito').onchange = (e) => mudar({ transito: Number(e.target.value) });
 $('transporte').onchange = (e) => acoes.tudo(0, e.target.value);
-/** Lista uma categoria na área que está na tela do mapa. */
-async function buscarCategoria(i) {
-  mostrarErro('');
-  const botoes = [...$('categorias').children, $('na-area')];
-  for (const b of botoes) b.disabled = true;
-  $('contagem').textContent = 'Buscando…';
-  try {
-    const novos = await listarNoGoogle(CATEGORIAS[i][1], true);
-    [resultados, categoria, ficha] = [novos, i, null];
-    if (!novos.length) $('contagem').textContent = 'Nada nessa área. Afaste ou mova o mapa e busque de novo.';
-  } catch (erro) {
-    $('contagem').textContent = '';
-    mostrarErro(erro.message);
-  }
-  $('na-area').disabled = false;
-  desenhar();
+const tamanho = (a) => (a.norte - a.sul) * (a.leste - a.oeste);
+/**
+ * A consulta já mostra o que há na área: cobre a maior parte dela e, se veio cheia,
+ * não é de uma região muito maior (ao aproximar, há mais lugares para trazer).
+ */
+function cobre(c, area) {
+  const lado = (de1, ate1, de2, ate2) => Math.max(0, Math.min(ate1, ate2) - Math.max(de1, de2));
+  const comum = lado(c.area.sul, c.area.norte, area.sul, area.norte) * lado(c.area.oeste, c.area.leste, area.oeste, area.leste);
+  return comum >= 0.6 * tamanho(area) && (!c.proxima || tamanho(c.area) <= 4 * tamanho(area));
 }
-$('na-area').onclick = () => buscarCategoria(categoria);
-for (const [id, campo, ler] of [['ordem', 'ordem', (x) => x.value], ['minimo', 'minimo', (x) => Number(x.value)], ['so-abertos', 'soAbertos', (x) => x.checked]]) {
+const daCategoria = (i) => consultas.filter((c) => c.cat === i);
+/** Categorias ligadas que ainda não foram buscadas na área da tela. */
+function faltamNaArea(quais = ativas) {
+  if (!quais.length) return [];
+  const area = areaDeBusca();
+  return quais.filter((i) => !daCategoria(i).some((c) => cobre(c, area)));
+}
+/** Consultas da área da tela que têm mais uma página. */
+function paraMostrarMais() {
+  if (!ativas.length) return consultas.filter((c) => c.cat === null && c.proxima);
+  const area = areaDeBusca();
+  return ativas.map((i) => daCategoria(i).findLast((c) => c.proxima && cobre(c, area))).filter(Boolean);
+}
+/** Junta tudo o que está ligado. Um lugar que está em duas categorias aparece uma vez, com o ícone da primeira. */
+function juntarResultados() {
+  const porId = new Map();
+  for (const c of ativas.length ? ativas.flatMap(daCategoria) : consultas.filter((x) => x.cat === null)) {
+    for (const item of c.itens) if (!porId.has(item.placeId)) porId.set(item.placeId, { ...item, icone: CATEGORIAS[c.cat]?.[2] });
+  }
+  return [...porId.values()];
+}
+/** Faz as consultas pedidas e redesenha. As que falham não apagam o que já está na tela. */
+async function buscarListas(pedidos) {
+  buscando = true;
+  mostrarErro('');
+  for (const b of [...$('categorias').children, $('na-area'), $('mostrar-mais')]) b.disabled = true;
+  if (pedidos.length) $('contagem').textContent = 'Buscando…';
+  const roteiro = estado.id;
+  const respostas = await Promise.allSettled(pedidos.map(consultar));
+  buscando = false;
+  for (const b of [$('na-area'), $('mostrar-mais')]) b.disabled = false;
+  if (estado.id !== roteiro) { desenhar(); return; } // trocou de roteiro enquanto buscava
+  respostas.forEach((r, n) => {
+    if (r.status === 'fulfilled') consultas = [...consultas.filter((c) => c !== pedidos[n]), r.value];
+  });
+  const falha = respostas.find((r) => r.status === 'rejected');
+  autoParou = Boolean(falha);
+  ativas = ativas.filter((i) => daCategoria(i).length); // desliga a que falhou sem ter nada para mostrar
+  resultados = juntarResultados();
+  if (ficha && !resultados.some((r) => r.placeId === ficha.id) && !estado.escolhidos.some((l) => l.placeId === ficha.id)) ficha = null;
+  $('contagem').textContent = ativas.length && !resultados.length ? 'Nada nessa área. Afaste ou mova o mapa.' : '';
+  desenhar();
+  if (falha) mostrarErro(falha.reason.message);
+}
+const naArea = (quais) => {
+  const area = areaDeBusca();
+  return buscarListas(quais.map((i) => ({ cat: i, texto: CATEGORIAS[i][1], area, dentro: true })));
+};
+/** Liga e desliga categorias. Só consulta o Google para o que falta na área. */
+function mudarCategorias(novas) {
+  if (buscando) return;
+  consultas = consultas.filter((c) => c.cat !== null);
+  const ligadas = novas.filter((i) => !ativas.includes(i));
+  ativas = novas;
+  naArea(faltamNaArea(ligadas));
+}
+$('na-area').onclick = () => naArea(faltamNaArea());
+$('mostrar-mais').onclick = () => buscarListas(paraMostrarMais());
+
+/** Conta as buscas automáticas do dia. Devolve false se elas passariam do limite. */
+function gastarAutomatica(n) {
+  const hoje = dataLocal(new Date());
+  const antes = lerGuardado('buscas-automaticas');
+  const total = (antes?.dia === hoje ? antes.total : 0) + n;
+  if (total > AUTO_POR_DIA) return false;
+  try { localStorage.setItem('buscas-automaticas', JSON.stringify({ dia: hoje, total })); } catch { return false; }
+  return true;
+}
+let esperaDoMapa;
+/** Quando o mapa para, busca as categorias ligadas se a área for nova. No limite, sobra o botão. */
+function aoMoverMapa() {
+  clearTimeout(esperaDoMapa);
+  if (!ativas.length || aba !== 'lugares') return;
+  esperaDoMapa = setTimeout(() => {
+    if (buscando) { aoMoverMapa(); return; }
+    const faltam = faltamNaArea();
+    if (faltam.length && !autoParou && gastarAutomatica(faltam.length)) naArea(faltam);
+    else { // só atualiza os botões: a lista e o mapa não mudaram
+      $('na-area').hidden = aba !== 'lugares' || !faltam.length;
+      $('mostrar-mais').hidden = !paraMostrarMais().length;
+    }
+  }, 900);
+}
+
+// ---------- localização ----------
+/** Pede a posição ao navegador, que pergunta à pessoa. */
+function localizar() {
+  return new Promise((ok, falha) => {
+    if (!navigator.geolocation) { falha(new Error('Este navegador não informa a localização.')); return; }
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      eu = { lat: Number(coords.latitude.toFixed(5)), lng: Number(coords.longitude.toFixed(5)) };
+      ruas?.eu(eu);
+      ok(eu);
+    }, (e) => falha(new Error(e.code === 1
+      ? 'A localização está bloqueada. Libere o acesso nas permissões do site no navegador e tente de novo.'
+      : 'Não consegui obter sua localização agora. Tente de novo.')), { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 });
+  });
+}
+async function comLocalizacao(botao, fazer) {
+  mostrarErro('');
+  botao.disabled = true;
+  try { await localizar(); fazer(); } catch (erro) { mostrarErro(erro.message); }
+  botao.disabled = false;
+}
+/** Leva o mapa para cerca de 1,5 km em volta da pessoa. */
+function irAteMim() {
+  ruas?.enquadrar([{ lat: eu.lat - 0.012, lng: eu.lng - 0.012 }, { lat: eu.lat + 0.012, lng: eu.lng + 0.012 }]);
+}
+$('perto-de-mim').onclick = (e) => comLocalizacao(e.target, () => {
+  aba = 'lugares';
+  filtro = { ...filtro, ordem: 'mim' };
+  irAteMim();
+  desenhar();
+});
+$('partir-daqui').onclick = (e) => comLocalizacao(e.target, () => {
+  const { placeId, nome, dados } = resultadoDoLink({ nome: 'Minha localização', endereco: 'Onde você estava ao tocar no botão', ...eu });
+  mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} });
+});
+$('ordem').onchange = (e) => {
+  const ordem = e.target.value;
+  const aplicar = () => { filtro = { ...filtro, ordem }; desenhar(); };
+  if (ordem === 'mim' && !eu) { $('ordem').value = filtro.ordem; comLocalizacao(e.target, aplicar); } else aplicar();
+};
+for (const id of ['preco-de', 'preco-ate']) {
+  $(id).onchange = () => {
+    const [de, ate] = ['preco-de', 'preco-ate'].map((x) => ($(x).value === '' ? undefined : Math.max(0, Number($(x).value))));
+    filtro = { ...filtro, preco: de === undefined && ate === undefined ? null : { de, ate } };
+    desenhar();
+  };
+}
+for (const [id, campo, ler] of [['minimo', 'minimo', (x) => Number(x.value)], ['so-abertos', 'soAbertos', (x) => x.checked]]) {
   $(id).onchange = (e) => { filtro = { ...filtro, [campo]: ler(e.target) }; desenhar(); };
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ficha) fecharFicha(); });
@@ -1027,7 +1181,8 @@ $('busca').onsubmit = async (e) => {
   try {
     $('contagem').textContent = '';
     resultados = await cliente.buscarLugares($('texto').value);
-    [categoria, ficha] = [null, null];
+    [ativas, ficha] = [[], null];
+    consultas = consultas.filter((c) => c === textoAtual);
     desenhar();
     const pontos = resultadosVisiveis().filter(([r]) => r.doGoogle).map(([r]) => posicaoDe(r.doGoogle));
     if (pontos.length) ruas?.enquadrar(pontos);

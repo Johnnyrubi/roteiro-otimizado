@@ -6,3 +6,12 @@ export function lerArea(texto) {
     && sul < norte && oeste < leste && sul >= -90 && norte <= 90 && oeste >= -180 && leste <= 180;
   return valida ? { sul, oeste, norte, leste } : null;
 }
+
+/** Lê o pedido de uma lista: { texto, area, dentro, pagina }. Devolve null se for inválido. */
+export function lerPedidoDeLista(parametros) {
+  const texto = (parametros.get('q') ?? '').trim().slice(0, 120);
+  const area = lerArea(parametros.get('area'));
+  const pagina = parametros.get('pagina') || undefined;
+  if (!texto || !area || pagina?.length > 4000) return null;
+  return { texto, area, dentro: parametros.get('dentro') === '1', pagina };
+}

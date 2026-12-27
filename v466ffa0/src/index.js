@@ -5,4 +5,4 @@ export { paraMinutos, paraHora } from './horario.js';
 export { criarClienteGoogle } from './google/cliente.js';
 export { horariosNoDia } from './google/horarios.js';
 export { lerLugares, linkDeNavegacao, montarRoteiroComGoogle } from './google/roteiro.js';
-export { classificar, proximosDias, situacao } from './lugar.js';
+export { classificar, faixaDePreco, proximosDias, situacao } from './lugar.js';

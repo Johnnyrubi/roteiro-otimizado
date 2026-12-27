@@ -1,7 +1,8 @@
 /**
  * Mapas com ruas. Os dois têm a mesma interface:
  *   mostrar({ pontos, trechos, passo, aoTocar }) e verTudo()
- *   achados({ lugares: [{ id, nome, lat, lng, nota, ativo }], aoTocar }), enquadrar(pontos), ir(ponto), area()
+ *   eu(ponto) marca onde a pessoa está; aoMover(f) avisa quando o mapa para de se mover
+ *   achados({ lugares: [{ id, nome, lat, lng, nota, icone, ativo }], aoTocar }), enquadrar(pontos), ir(ponto), area()
  * trechos: [{ caminho: [{lat, lng}], pe, feito, atual }]
  */
 // Azul para carro, moto e bicicleta; verde para a pé. O trecho atual fica mais grosso.
@@ -28,13 +29,16 @@ function alfinete(i, atual, { nome, rotulo }) {
   return el;
 }
 
-/** Etiqueta de um resultado da busca: a nota, ou um ponto se não houver. */
-function etiqueta({ nota, ativo }) {
+/** Etiqueta de um resultado da busca: ícone da categoria e nota, ou um ponto se não houver nenhum. */
+function etiqueta({ nota, icone, ativo }) {
   const el = document.createElement('div');
-  el.className = `achado${ativo ? ' ativo' : ''}${nota ? '' : ' sem'}`;
-  if (nota) el.textContent = `★ ${nota}`;
+  el.className = `achado${ativo ? ' ativo' : ''}${nota || icone ? '' : ' sem'}`;
+  el.textContent = [icone ?? (nota && '★'), nota].filter(Boolean).join(' ');
   return el;
 }
+
+/** Ponto azul: onde a pessoa está. */
+const pontoDaPessoa = () => Object.assign(document.createElement('div'), { className: 'eu' });
 
 /** Diz quando mover o mapa: a parada mudou, ou a rota mudou e ninguém está olhando resultados. */
 function criarVigia() {
@@ -78,6 +82,7 @@ export async function mapaLivre(alvo) {
   const camadaDosAchados = L.layerGroup().addTo(mapa);
   const deveMover = criarVigia();
   let ultimo = [];
+  let marcaDaPessoa = null;
   const ver = (caminho) => mapa.fitBounds(L.latLngBounds(caminho), { paddingTopLeft: [48, 130], paddingBottomRight: [56, 40], maxZoom: 17, animate: !semMovimento });
   let enquadrado = [];
   new ResizeObserver(() => {
@@ -116,6 +121,11 @@ export async function mapaLivre(alvo) {
       }
     },
     enquadrar(pontos) { enquadrado = pontos; ver(pontos); },
+    aoMover(f) { mapa.on('moveend', f); },
+    eu(ponto) {
+      marcaDaPessoa?.remove();
+      marcaDaPessoa = L.marker(ponto, { icon: L.divIcon({ html: pontoDaPessoa(), className: '', iconSize: [20, 20] }), title: 'Você está aqui', alt: 'Você está aqui', interactive: false }).addTo(mapa);
+    },
     ir(ponto) { enquadrado = []; mapa.panTo(ponto, { animate: !semMovimento }); },
     area() {
       const b = mapa.getBounds();
@@ -160,6 +170,7 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
   let etiquetas = [];
   let itens = [];
   let ultimo = [];
+  let marcaDaPessoa = null;
   let enquadrado = [];
   const limpar = () => {
     for (const item of itens) (item instanceof AdvancedMarkerElement ? (item.map = null) : item.setMap(null));
@@ -217,6 +228,11 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
       });
     },
     enquadrar(pontos) { enquadrado = pontos; ver(pontos); },
+    aoMover(f) { mapa.addListener('idle', f); },
+    eu({ lat, lng }) {
+      if (marcaDaPessoa) marcaDaPessoa.map = null;
+      marcaDaPessoa = new AdvancedMarkerElement({ map: mapa, position: { lat, lng }, title: 'Você está aqui', content: pontoDaPessoa(), zIndex: 4 });
+    },
     ir(ponto) { enquadrado = []; mapa.panTo(ponto); },
     area() {
       const b = mapa.getBounds()?.toJSON();
