@@ -47,7 +47,7 @@ const VOTOS_INICIAIS = 50;
 const NOTA_INICIAL = 4;
 
 /**
- * Filtra e ordena índices de lugares. ordem: "nota", "perto" (usa `distancia`)
+ * Filtra e ordena índices de lugares. ordem: "nota", "votos", "perto" (usa `distancia`)
  * ou "google" (a original).
  */
 export function classificar(lugares, { ordem = 'nota', minimo = 0, soAbertos = false, distancia, agora = new Date() } = {}) {
@@ -55,6 +55,7 @@ export function classificar(lugares, { ordem = 'nota', minimo = 0, soAbertos = f
   const indices = lugares.map((_, i) => i)
     .filter((i) => (lugares[i].rating ?? 0) >= minimo && (!soAbertos || situacao(lugares[i], agora)?.aberto));
   if (ordem === 'nota') indices.sort((a, b) => peso(lugares[b]) - peso(lugares[a]));
+  if (ordem === 'votos') indices.sort((a, b) => (lugares[b].userRatingCount ?? 0) - (lugares[a].userRatingCount ?? 0));
   if (ordem === 'perto' && distancia) indices.sort((a, b) => distancia(lugares[a]) - distancia(lugares[b]));
   return indices;
 }

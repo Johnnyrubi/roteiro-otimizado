@@ -63,3 +63,8 @@ test('lista: uma consulta com área, nota e horário', async () => {
 test('área inválida é recusada', () => {
   for (const t of [null, '', '1,2,3', '1,,2,3', '5,0,1,1', '0,0,91,1', 'a,b,c,d']) assert.equal(lerArea(t), null, String(t));
 });
+
+test('ordena por número de avaliações', () => {
+  const lugares = [5, 90, undefined, 30].map((userRatingCount) => ({ userRatingCount }));
+  assert.deepEqual(classificar(lugares, { ordem: 'votos' }), [1, 3, 0, 2]);
+});
