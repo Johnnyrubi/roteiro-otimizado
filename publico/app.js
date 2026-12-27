@@ -42,10 +42,10 @@ const MAX_NA_VIAGEM = 30;
 const MAX_DIAS = 7;
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const TODOS_OS_DIAS = [0, 1, 2, 3, 4, 5, 6];
-const CATEGORIAS = [ // [nome, busca no Google]
-  ['Cafeterias', 'cafeterias'], ['Padarias', 'padarias'], ['Farmácias', 'farmácias'], ['Museus', 'museus'],
-  ['Restaurantes', 'restaurantes'], ['Centros culturais', 'centros culturais'], ['Parques', 'parques'],
-  ['Bares', 'bares'], ['Pontos turísticos', 'pontos turísticos'],
+const CATEGORIAS = [ // [nome, busca no Google, ícone]
+  ['Cafeterias', 'cafeterias', '☕'], ['Padarias', 'padarias', '🥖'], ['Farmácias', 'farmácias', '💊'], ['Museus', 'museus', '🏛️'],
+  ['Restaurantes', 'restaurantes', '🍽️'], ['Centros culturais', 'centros culturais', '🎭'], ['Parques', 'parques', '🌳'],
+  ['Bares', 'bares', '🍺'], ['Pontos turísticos', 'pontos turísticos', '📷'],
 ];
 const PRECOS = { PRICE_LEVEL_INEXPENSIVE: 'R$', PRICE_LEVEL_MODERATE: 'R$$', PRICE_LEVEL_EXPENSIVE: 'R$$$', PRICE_LEVEL_VERY_EXPENSIVE: 'R$$$$' };
 const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:00', fecha: '18:00' }] };
@@ -533,7 +533,7 @@ function desenharLugares() {
   $('dica').textContent = google ? 'Ligue uma ou mais categorias para ver o que há na área do mapa, ou busque por nome, como "padaria em Olinda". Toque em um ponto do mapa para ver detalhes.'
     : 'Busca nos exemplos e no OpenStreetMap. Não achou? Encontre o lugar no Google Maps e cole aqui o endereço da página.';
   $('categorias').hidden = !google;
-  $('categorias').innerHTML = google ? CATEGORIAS.map(([nome], i) => `<button type="button" data-a="categoria-${i}" aria-pressed="${ativas.includes(i)}">${nome}</button>`).join('') : '';
+  $('categorias').innerHTML = google ? CATEGORIAS.map(([nome, , icone], i) => `<button type="button" data-a="categoria-${i}" aria-pressed="${ativas.includes(i)}"><span aria-hidden="true">${icone}</span> ${nome}</button>`).join('') : '';
   const comNotas = resultados.some((r) => r.doGoogle);
   $('filtros').hidden = !comNotas;
   $('ordem').value = filtro.ordem;
@@ -719,7 +719,8 @@ const explorando = () => aba === 'lugares' && resultados.some((r) => r.doGoogle)
 function desenharAchados() {
   $('na-area').hidden = !(explorando() && ativas.length);
   const ids = new Set(estado.escolhidos.map((l) => l.placeId));
-  const lugares = explorando() ? resultadosVisiveis().filter(([r]) => !ids.has(r.placeId)).map(([{ doGoogle: d }]) => ({
+  const lugares = explorando() ? resultadosVisiveis().filter(([r]) => !ids.has(r.placeId)).map(([{ doGoogle: d, icone }]) => ({
+    icone,
     ...posicaoDe(d), nome: d.displayName?.text ?? '', nota: d.rating && nota1(d.rating), ativo: d.id === ficha?.id,
   })) : [];
   ruas.achados({ lugares, aoTocar: (id) => abrirFicha(id) });
@@ -1006,11 +1007,11 @@ function listaServe(i) {
   const [lat, lng] = [(b.sul + b.norte) / 2, (b.oeste + b.leste) / 2];
   return lat >= a.sul && lat <= a.norte && lng >= a.oeste && lng <= a.leste;
 }
-/** Junta as categorias ligadas. Um lugar que está em duas aparece uma vez. */
+/** Junta as categorias ligadas. Um lugar que está em duas aparece uma vez, com o ícone da primeira. */
 function juntarCategorias() {
   const porId = new Map();
   for (const i of ativas) {
-    for (const item of listas.get(i).itens) if (!porId.has(item.placeId)) porId.set(item.placeId, item);
+    for (const item of listas.get(i).itens) if (!porId.has(item.placeId)) porId.set(item.placeId, { ...item, icone: CATEGORIAS[i][2] });
   }
   return [...porId.values()];
 }

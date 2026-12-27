@@ -1,7 +1,7 @@
 /**
  * Mapas com ruas. Os dois têm a mesma interface:
  *   mostrar({ pontos, trechos, passo, aoTocar }) e verTudo()
- *   achados({ lugares: [{ id, nome, lat, lng, nota, ativo }], aoTocar }), enquadrar(pontos), ir(ponto), area()
+ *   achados({ lugares: [{ id, nome, lat, lng, nota, icone, ativo }], aoTocar }), enquadrar(pontos), ir(ponto), area()
  * trechos: [{ caminho: [{lat, lng}], pe, feito, atual }]
  */
 // Azul para carro, moto e bicicleta; verde para a pé. O trecho atual fica mais grosso.
@@ -28,11 +28,11 @@ function alfinete(i, atual, { nome, rotulo }) {
   return el;
 }
 
-/** Etiqueta de um resultado da busca: a nota, ou um ponto se não houver. */
-function etiqueta({ nota, ativo }) {
+/** Etiqueta de um resultado da busca: ícone da categoria e nota, ou um ponto se não houver nenhum. */
+function etiqueta({ nota, icone, ativo }) {
   const el = document.createElement('div');
-  el.className = `achado${ativo ? ' ativo' : ''}${nota ? '' : ' sem'}`;
-  if (nota) el.textContent = `★ ${nota}`;
+  el.className = `achado${ativo ? ' ativo' : ''}${nota || icone ? '' : ' sem'}`;
+  el.textContent = [icone ?? (nota && '★'), nota].filter(Boolean).join(' ');
   return el;
 }
 
