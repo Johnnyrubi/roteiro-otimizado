@@ -1123,6 +1123,10 @@ $('perto-de-mim').onclick = (e) => comLocalizacao(e.target, () => {
   irAteMim();
   desenhar();
 });
+$('partir-daqui').onclick = (e) => comLocalizacao(e.target, () => {
+  const { placeId, nome, dados } = resultadoDoLink({ nome: 'Minha localização', endereco: 'Onde você estava ao tocar no botão', ...eu });
+  mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} });
+});
 $('ordem').onchange = (e) => {
   const ordem = e.target.value;
   const aplicar = () => { filtro = { ...filtro, ordem }; desenhar(); };

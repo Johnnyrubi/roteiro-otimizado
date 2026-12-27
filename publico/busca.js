@@ -64,8 +64,8 @@ const resultado = (dados) => ({
   semHorario: !dados.regularOpeningHours,
 });
 
-export function resultadoDoLink({ nome, lat, lng }) {
-  return resultado(lugar({ id: `link-${lat}_${lng}`, nome, endereco: 'Link do Google Maps', lat, lng }));
+export function resultadoDoLink({ nome, lat, lng, endereco = 'Link do Google Maps' }) {
+  return resultado(lugar({ id: `link-${lat}_${lng}`, nome, endereco, lat, lng }));
 }
 
 const cache = new Map();
