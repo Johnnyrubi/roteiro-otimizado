@@ -42,9 +42,10 @@ const MAX_NA_VIAGEM = 30;
 const MAX_DIAS = 7;
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const TODOS_OS_DIAS = [0, 1, 2, 3, 4, 5, 6];
-const CATEGORIAS = [
-  ['Cafeterias', 'cafeterias'], ['Padarias', 'padarias'], ['Restaurantes', 'restaurantes'], ['Centros culturais', 'centros culturais'],
-  ['Museus', 'museus'], ['Parques', 'parques'], ['Bares', 'bares'], ['Pontos turísticos', 'pontos turísticos'],
+const CATEGORIAS = [ // [nome, busca no Google]
+  ['Cafeterias', 'cafeterias'], ['Padarias', 'padarias'], ['Farmácias', 'farmácias'], ['Museus', 'museus'],
+  ['Restaurantes', 'restaurantes'], ['Centros culturais', 'centros culturais'], ['Parques', 'parques'],
+  ['Bares', 'bares'], ['Pontos turísticos', 'pontos turísticos'],
 ];
 const PRECOS = { PRICE_LEVEL_INEXPENSIVE: 'R$', PRICE_LEVEL_MODERATE: 'R$$', PRICE_LEVEL_EXPENSIVE: 'R$$$', PRICE_LEVEL_VERY_EXPENSIVE: 'R$$$$' };
 const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:00', fecha: '18:00' }] };
