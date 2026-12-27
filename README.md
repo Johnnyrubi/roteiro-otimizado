@@ -172,7 +172,7 @@ O servidor usado é público, mantido pela FOSSGIS, e **não pode ficar atrás d
 - Segredos da função: `GOOGLE_API_KEY` (Places API (New) e Routes API) e `MAPS_KEY` (Maps JavaScript API, restrita ao endereço do site). Cadastre no painel do Supabase, nunca no código.
 - `publico/config.js` guarda o endereço e a chave pública do projeto, que podem aparecer no navegador.
 - Com `GOOGLE_API_KEY` no `.env`, `node servidor.js` usa a chave local em vez do Supabase.
-- Dá para ligar várias categorias juntas: cada uma gasta uma consulta `listas` por área, e "Buscar nesta área" gasta uma por categoria que ainda falta nela. Religar na mesma área não gasta.
+- Dá para ligar várias categorias juntas: cada uma gasta uma consulta `listas` por área. Ao mover o mapa, a área nova é buscada sozinha, até 25 consultas por dia no navegador (`AUTO_POR_DIA` em `publico/app.js`); depois disso aparece "Buscar nesta área". Religar na mesma área não gasta.
 - "Mostrar mais" pede a página seguinte, de até 20 lugares, e gasta uma consulta. O Google para em 60 por busca.
 - O filtro de preço usa `priceRange`, que muitos lugares não têm: eles ficam de fora quando o filtro está ligado.
 - A localização só é pedida ao tocar em um botão. Ela fica guardada no navegador apenas se virar o ponto de partida, e aí é usada nos serviços de rota como qualquer outro ponto.

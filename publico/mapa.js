@@ -1,7 +1,7 @@
 /**
  * Mapas com ruas. Os dois têm a mesma interface:
  *   mostrar({ pontos, trechos, passo, aoTocar }) e verTudo()
- *   eu(ponto) marca onde a pessoa está
+ *   eu(ponto) marca onde a pessoa está; aoMover(f) avisa quando o mapa para de se mover
  *   achados({ lugares: [{ id, nome, lat, lng, nota, icone, ativo }], aoTocar }), enquadrar(pontos), ir(ponto), area()
  * trechos: [{ caminho: [{lat, lng}], pe, feito, atual }]
  */
@@ -121,6 +121,7 @@ export async function mapaLivre(alvo) {
       }
     },
     enquadrar(pontos) { enquadrado = pontos; ver(pontos); },
+    aoMover(f) { mapa.on('moveend', f); },
     eu(ponto) {
       marcaDaPessoa?.remove();
       marcaDaPessoa = L.marker(ponto, { icon: L.divIcon({ html: pontoDaPessoa(), className: '', iconSize: [20, 20] }), title: 'Você está aqui', alt: 'Você está aqui', interactive: false }).addTo(mapa);
@@ -227,6 +228,7 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
       });
     },
     enquadrar(pontos) { enquadrado = pontos; ver(pontos); },
+    aoMover(f) { mapa.addListener('idle', f); },
     eu({ lat, lng }) {
       if (marcaDaPessoa) marcaDaPessoa.map = null;
       marcaDaPessoa = new AdvancedMarkerElement({ map: mapa, position: { lat, lng }, title: 'Você está aqui', content: pontoDaPessoa(), zIndex: 4 });

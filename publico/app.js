@@ -78,6 +78,8 @@ let filtro = { ordem: 'nota', minimo: 0, soAbertos: false, preco: null };
 let ativas = []; // índices das categorias ligadas
 /** Consultas feitas: { cat, texto, area, dentro, itens, proxima }. cat é null na busca por texto. */
 let consultas = [];
+const AUTO_POR_DIA = 25; // buscas ao mover o mapa; o servidor aceita 40 listas por pessoa por dia
+let autoParou = false; // uma falha desliga a busca automática até a pessoa pedir de novo
 let buscando = false;
 let eu = null; // { lat, lng } da pessoa, só se ela permitir; não é guardado
 let ficha = null; // { id, dados?, erro? } do lugar aberto sobre o mapa
@@ -553,7 +555,7 @@ function desenharLugares() {
         <div class="campos">${hora('abre', 0, 'Abre')}${hora('fecha', 0, 'Fecha')}${hora('abre', 1, 'Reabre (se fechar no meio)')}${hora('fecha', 1, 'Fecha de novo')}</div>
         ${l.horario && !l.suposto ? `<button type="button" data-a="original-${i}">Voltar ao original</button>` : ''}</details></li>`;
   }).join('') || '<li class="linha s">Nenhum lugar ainda. Busque acima para adicionar.</li>';
-  $('dica').textContent = google ? 'Ligue uma ou mais categorias para ver o que há na área do mapa, ou busque por nome, como "padaria em Olinda". Toque em um ponto do mapa para ver detalhes.'
+  $('dica').textContent = google ? 'Ligue uma ou mais categorias. Ao mover o mapa, a nova área é buscada. Ou procure por nome, como "padaria em Olinda". Toque em um ponto do mapa para ver detalhes.'
     : 'Busca nos exemplos e no OpenStreetMap. Não achou? Encontre o lugar no Google Maps e cole aqui o endereço da página.';
   $('categorias').hidden = !google;
   $('categorias').innerHTML = google ? CATEGORIAS.map(([nome, , icone], i) => `<button type="button" data-a="categoria-${i}" aria-pressed="${ativas.includes(i)}"><span aria-hidden="true">${icone}</span> ${nome}</button>`).join('') : '';
@@ -742,7 +744,7 @@ const chaveDoTracado = (de, para) => `${pontoDe(de)}>${pontoDe(para)}`;
 const explorando = () => aba === 'lugares' && resultados.some((r) => r.doGoogle);
 /** Resultados da busca sobre o mapa, com a nota. Os que já estão no roteiro têm o alfinete da parada. */
 function desenharAchados() {
-  $('na-area').hidden = !(aba === 'lugares' && ativas.length);
+  $('na-area').hidden = !(aba === 'lugares' && faltamNaArea().length);
   const ids = new Set(estado.escolhidos.map((l) => l.placeId));
   const lugares = explorando() ? resultadosVisiveis().filter(([r]) => !ids.has(r.placeId)).map(([{ doGoogle: d, icone }]) => ({
     icone,
@@ -811,6 +813,7 @@ async function abrirRuas(chaveDoMapa) {
     document.querySelector('.mapa').classList.add('com-ruas');
     $('ferramentas').hidden = false;
     if (eu) ruas.eu(eu);
+    ruas.aoMover(aoMoverMapa);
     if (exemplo) $('fonte').textContent = $('fonte').textContent.replace(' O mapa é esquemático.', '');
     desenharRuas();
   } catch (erro) {
@@ -1071,10 +1074,11 @@ async function buscarListas(pedidos) {
     if (r.status === 'fulfilled') consultas = [...consultas.filter((c) => c !== pedidos[n]), r.value];
   });
   const falha = respostas.find((r) => r.status === 'rejected');
+  autoParou = Boolean(falha);
   ativas = ativas.filter((i) => daCategoria(i).length); // desliga a que falhou sem ter nada para mostrar
   resultados = juntarResultados();
   if (ficha && !resultados.some((r) => r.placeId === ficha.id) && !estado.escolhidos.some((l) => l.placeId === ficha.id)) ficha = null;
-  $('contagem').textContent = ativas.length && !resultados.length ? 'Nada nessa área. Afaste ou mova o mapa e busque de novo.' : '';
+  $('contagem').textContent = ativas.length && !resultados.length ? 'Nada nessa área. Afaste ou mova o mapa.' : '';
   desenhar();
   if (falha) mostrarErro(falha.reason.message);
 }
@@ -1092,6 +1096,31 @@ function mudarCategorias(novas) {
 }
 $('na-area').onclick = () => naArea(faltamNaArea());
 $('mostrar-mais').onclick = () => buscarListas(paraMostrarMais());
+
+/** Conta as buscas automáticas do dia. Devolve false se elas passariam do limite. */
+function gastarAutomatica(n) {
+  const hoje = dataLocal(new Date());
+  const antes = lerGuardado('buscas-automaticas');
+  const total = (antes?.dia === hoje ? antes.total : 0) + n;
+  if (total > AUTO_POR_DIA) return false;
+  try { localStorage.setItem('buscas-automaticas', JSON.stringify({ dia: hoje, total })); } catch { return false; }
+  return true;
+}
+let esperaDoMapa;
+/** Quando o mapa para, busca as categorias ligadas se a área for nova. No limite, sobra o botão. */
+function aoMoverMapa() {
+  clearTimeout(esperaDoMapa);
+  if (!ativas.length || aba !== 'lugares') return;
+  esperaDoMapa = setTimeout(() => {
+    if (buscando) { aoMoverMapa(); return; }
+    const faltam = faltamNaArea();
+    if (faltam.length && !autoParou && gastarAutomatica(faltam.length)) naArea(faltam);
+    else { // só atualiza os botões: a lista e o mapa não mudaram
+      $('na-area').hidden = aba !== 'lugares' || !faltam.length;
+      $('mostrar-mais').hidden = !paraMostrarMais().length;
+    }
+  }, 900);
+}
 
 // ---------- localização ----------
 /** Pede a posição ao navegador, que pergunta à pessoa. */
