@@ -65,13 +65,22 @@ function cabeNoPreco(lugar, { de = 0, ate = Infinity }) {
 }
 
 /**
- * Filtra e ordena índices de lugares. ordem: "nota", "votos", "perto" (usa `distancia`)
+ * Filtra e ordena índices de lugares. ordem: "estrelas" (nota maior primeiro), "menos" (nota
+ * menor primeiro), "nota" (pesa a quantidade de avaliações), "votos", "perto" (usa `distancia`)
  * ou "google" (a original). preco: { de, ate }, em reais.
  */
 export function classificar(lugares, { ordem = 'nota', minimo = 0, soAbertos = false, preco, distancia, agora = new Date() } = {}) {
   const peso = ({ rating, userRatingCount: n = 0 }) => (rating ? (rating * n + NOTA_INICIAL * VOTOS_INICIAIS) / (n + VOTOS_INICIAIS) : 0);
   const indices = lugares.map((_, i) => i)
     .filter((i) => (lugares[i].rating ?? 0) >= minimo && (!preco || cabeNoPreco(lugares[i], preco)) && (!soAbertos || situacao(lugares[i], agora)?.aberto));
+  if (ordem === 'estrelas' || ordem === 'menos') { // no empate, mais avaliações; sem nota, sempre no fim
+    const sinal = ordem === 'menos' ? 1 : -1;
+    indices.sort((a, b) => {
+      const [x, y] = [lugares[a].rating, lugares[b].rating];
+      if (!x || !y) return Boolean(y) - Boolean(x);
+      return sinal * (x - y) || (lugares[b].userRatingCount ?? 0) - (lugares[a].userRatingCount ?? 0);
+    });
+  }
   if (ordem === 'nota') indices.sort((a, b) => peso(lugares[b]) - peso(lugares[a]));
   if (ordem === 'votos') indices.sort((a, b) => (lugares[b].userRatingCount ?? 0) - (lugares[a].userRatingCount ?? 0));
   if (ordem === 'perto' && distancia) indices.sort((a, b) => distancia(lugares[a]) - distancia(lugares[b]));

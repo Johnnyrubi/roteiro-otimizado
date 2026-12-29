@@ -85,9 +85,11 @@ export async function mapaLivre(alvo) {
   const deveMover = criarVigia();
   let ultimo = [];
   let marcaDaPessoa = null;
-  const ver = (caminho) => mapa.fitBounds(L.latLngBounds(caminho), { paddingTopLeft: [48, 130], paddingBottomRight: [56, 40], maxZoom: 17, animate: !semMovimento });
+  // Sem largura, o mapa está na tela escondida do celular: enquadra quando ela abrir.
+  const ver = (caminho) => alvo.clientWidth && mapa.fitBounds(L.latLngBounds(caminho), { paddingTopLeft: [48, 120], paddingBottomRight: [56, 24], maxZoom: 17, animate: !semMovimento });
   let enquadrado = [];
   new ResizeObserver(() => {
+    if (!alvo.clientWidth) return;
     mapa.invalidateSize();
     if (enquadrado.length) ver(enquadrado);
   }).observe(alvo);
@@ -181,14 +183,15 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
     itens = [];
   };
   const ver = (caminho) => {
+    if (!alvo.clientWidth) return; // tela escondida no celular
     const limites = new LatLngBounds();
     for (const p of caminho) limites.extend(p);
-    mapa.fitBounds(limites, { top: 140, right: 64, bottom: 56, left: 48 });
+    mapa.fitBounds(limites, { top: 120, right: 64, bottom: 40, left: 48 });
     maps.event.addListenerOnce(mapa, 'idle', () => { if (mapa.getZoom() > 17) mapa.setZoom(17); });
   };
   let largura = 0;
   new ResizeObserver(() => {
-    if (alvo.clientWidth === largura) return;
+    if (!alvo.clientWidth || alvo.clientWidth === largura) return;
     largura = alvo.clientWidth;
     if (enquadrado.length) ver(enquadrado);
   }).observe(alvo);

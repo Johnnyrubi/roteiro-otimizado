@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Roteiro do dia</title>
-<meta name="claude:search" content="Planejador de roteiro de um dia. A pessoa escolhe os lugares e o ponto de partida, compara rotas por preço e tempo, muda a ordem, o transporte e a duração de cada parada e percorre o trajeto passo a passo em um mapa esquemático azul com linha amarela. Também: itinerário, planejador de passeio, otimizador de rotas.">
+<meta name="claude:search" content="Planejador de roteiro de um dia. A pessoa escolhe os lugares e o ponto de partida, compara rotas por preço e tempo, muda a ordem, o transporte e a duração de cada parada e percorre o trajeto passo a passo em um mapa ao lado das informações do lugar, com fotos, notas e comentários. Também: itinerário, planejador de passeio, otimizador de rotas.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
 <style>
@@ -23,7 +23,7 @@ a{color:inherit;font-weight:600}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
-<body>
+<body data-tela="info">
 <style>
 main{display:grid;min-height:100vh}
 .mapa{background:var(--sea);color:#fff;display:flex;flex-direction:column}
@@ -40,9 +40,6 @@ main{display:grid;min-height:100vh}
 .achado{position:absolute;transform:translate(-50%,-100%);padding:3px 9px;border-radius:12px;border:2px solid #fff;background:#6b2fa0;color:#fff;font:800 13px/1.3 Figtree,system-ui,sans-serif;white-space:nowrap;box-shadow:0 2px 5px #0005;cursor:pointer}
 .eu{width:20px;height:20px;border-radius:50%;border:3px solid #fff;background:#1a73e8;box-shadow:0 0 0 6px #1a73e833,0 1px 4px #0006}
 gmp-advanced-marker .achado{position:static;transform:none}.achado.sem{width:18px;height:18px;padding:0;border-radius:50%}.achado.ativo{background:#d63c1c}
-#ficha{position:absolute;z-index:2;left:12px;right:12px;bottom:34px;max-height:calc(100% - 154px);min-height:min(240px,80%);overflow:auto;padding:16px;border-radius:14px;background:var(--bg);color:var(--ink);box-shadow:0 4px 18px #0006;line-height:1.4}
-#ficha header{display:flex;gap:12px;justify-content:space-between;align-items:start}#ficha h2{margin:0;outline:none}#ficha>p,#ficha>ul{margin-top:8px}
-#ficha .acoes button,#ficha header button{flex:none}
 .semana-toda{font-size:15px}.semana-toda li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;padding:3px 0}.semana-toda .hoje{font-weight:800}
 .nota{font-weight:800;color:light-dark(#8a5300,#ffcf33)}.aberto{color:light-dark(#12702f,#6fe39a);font-weight:600}.fechado{color:light-dark(#a32c12,#ff9d82);font-weight:600}
 .leaflet-tile-pane{filter:saturate(.75) brightness(1.04)}
@@ -61,18 +58,19 @@ gmp-advanced-marker .achado{position:static;transform:none}.achado.sem{width:18p
 .com-ruas .cabeca>*,.com-ruas .ferramentas button{pointer-events:auto;margin:0;border:0;border-radius:12px;box-shadow:0 2px 8px #0004}
 .com-ruas h1{padding:9px 12px;font-size:17px;line-height:26px;white-space:nowrap;background:var(--bg)}
 .com-ruas .ferramentas button{background:var(--bg);color:var(--ink)}.com-ruas #tracar:disabled{display:none}
-.com-ruas .tela{height:clamp(380px,62vh,560px)}
+.com-ruas .tela{height:clamp(320px,52vh,480px)}
 .com-ruas .cores{padding-top:12px;justify-content:center}.com-ruas .cores span::before{border-top-color:#0a56a3}.com-ruas .cores span+span::before{border-top-color:#12833f}
 .com-ruas .passo button{color:var(--ink);border-color:var(--line)}.com-ruas .passo :focus-visible{outline-color:var(--act)}
 .passo p{text-align:center;line-height:1.3}.passo b{display:block;font-size:18px}
-@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mapa{position:sticky;top:0;height:100vh}.tela{flex:1;height:auto;min-height:0}#mapa{position:absolute;inset:0}.ferramentas{padding:14px 32px 0}.mapa:not(.com-ruas) h1{font-size:40px;padding:32px 32px 0}.passo{padding:0 32px 24px}.com-ruas .tela{height:auto}.com-ruas .cabeca,.com-ruas .ferramentas{left:20px;right:20px}#ficha{left:20px;right:auto;width:min(400px,calc(100% - 40px))}.com-ruas .cabeca{top:20px}.com-ruas h1{font-size:22px;padding-inline:16px}.com-ruas .ferramentas{top:80px}}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.tela{flex:1;height:auto;min-height:0}#mapa{position:absolute;inset:0}.ferramentas{padding:14px 32px 0}.mapa:not(.com-ruas) h1{font-size:40px;padding:32px 32px 0}.passo{padding:0 32px 24px}.com-ruas .tela{height:auto}.com-ruas .cabeca,.com-ruas .ferramentas{left:20px;right:20px}.com-ruas .cabeca{top:20px}.com-ruas h1{font-size:22px;padding-inline:16px}.com-ruas .ferramentas{top:80px}}
 .mapa:not(.com-ruas) .ferramentas button:not(#criar){display:none}#criar,.com-ruas .ferramentas #criar{background:var(--act);border-color:var(--act);color:var(--on)}
 #aviso-mapa{padding:9px 14px;border-radius:12px;background:#0d2038;color:#fff;font-size:15px;font-weight:600;line-height:26px}.com-ruas #aviso-mapa{box-shadow:0 2px 8px #0004}
 .achado.marcado{min-width:32px;height:32px;padding:0 6px;display:grid;place-items:center;border-radius:16px;background:#d63c1c;font-size:15px}
 #mapa .rotulo{font-size:13px;font-weight:600;fill:#fff}
-.mapa.com-ruas #ir-google{margin:0}.criando #ir-google,.criando .cores,.criando .passo{display:none}.criando .tela{margin-bottom:20px}.criando.com-ruas .tela{margin-bottom:0}.criando #ruas{cursor:crosshair}
+.mapa.com-ruas #ir-google{margin:0}.criando #ir-google,.criando #ruas{cursor:crosshair}
 </style>
 <main>
+<section class="esquerda" aria-label="Mapa e lugares">
 <section class="mapa" aria-label="Percurso">
   <div class="cabeca"><h1>Roteiro do dia</h1><button id="ir-google" type="button" hidden>Ativar Google Maps</button></div>
   <div class="ferramentas" id="ferramentas">
@@ -83,14 +81,28 @@ gmp-advanced-marker .achado{position:static;transform:none}.achado.sem{width:18p
     <button id="perto-de-mim" type="button">Perto de mim</button>
     <button id="na-area" type="button" hidden>Buscar nesta área</button>
   </div>
-  <div class="tela"><svg id="mapa" role="group" aria-label="Mapa esquemático das paradas"></svg><div id="ruas" role="region" aria-label="Mapa com ruas"></div><section id="ficha" aria-label="Sobre o lugar" hidden></section></div>
-  <p class="cores"><span>Carro, moto ou bicicleta</span><span>A pé</span></p>
-  <div class="passo">
-    <button id="antes" type="button">Voltar</button>
-    <p id="legenda" aria-live="polite"></p>
-    <button id="depois" type="button">Avançar</button>
-    <p id="janela" hidden></p>
-  </div>
+  <div class="tela"><svg id="mapa" role="group" aria-label="Mapa esquemático das paradas"></svg><div id="ruas" role="region" aria-label="Mapa com ruas"></div></div>
+</section>
+  <section class="procurar" aria-label="Lugares">
+    <form id="busca" class="busca">
+      <input id="texto" type="search" aria-label="Nome do lugar" placeholder="Nome do lugar ou link do Google Maps" autocomplete="off">
+      <button type="submit">Buscar</button>
+    </form>
+    <div id="categorias" class="categorias" role="group" aria-label="Buscar por categoria" hidden></div>
+    <p id="dica" class="s" style="margin-top:8px"></p>
+    <div id="filtros" class="filtros" hidden>
+      <label>Ordenar por<select id="ordem"><option value="estrelas">Mais estrelas</option><option value="menos">Menos estrelas</option><option value="nota">Nota e quantidade de avaliações</option><option value="votos">Mais avaliações</option><option value="mim">Mais perto de mim</option><option value="perto">Mais perto da saída</option><option value="google">Ordem do Google</option></select></label>
+      <details><summary>Filtros</summary><div class="filtros">
+        <label>Nota mínima<select id="minimo"><option value="0">Qualquer nota</option><option value="4">4,0 ou mais</option><option value="4.5">4,5 ou mais</option></select></label>
+        <label>Preço de R$<input id="preco-de" type="number" min="0" step="10" inputmode="numeric" placeholder="Mínimo"></label>
+        <label>Até R$<input id="preco-ate" type="number" min="0" step="10" inputmode="numeric" placeholder="Máximo"></label>
+        <label class="marca"><input id="so-abertos" type="checkbox"> Abertos agora</label>
+      </div></details>
+    </div>
+    <p id="contagem" class="s" role="status" style="margin-top:12px"></p>
+    <ol id="resultados"></ol>
+    <button id="mostrar-mais" type="button" hidden style="margin-top:12px">Mostrar mais</button>
+  </section>
 </section>
 <style>
 .roteiros{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:16px}.roteiros label{flex:1 1 200px}
@@ -120,10 +132,11 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
 #roteiros .linha.em-uso h3::after{content:"Aberto";margin-left:8px;padding:2px 8px;border-radius:6px;background:var(--sun);color:#0d2038;font-size:13px;font-weight:600;vertical-align:2px}
 #erro{margin-bottom:16px;padding:12px;border-radius:8px;background:var(--zone)}
 </style>
-<section class="painel">
+<section class="painel" aria-label="Informações">
+  <article id="ficha" aria-label="Sobre o lugar" hidden></article>
   <div class="abas" role="tablist">
     <button id="aba-roteiros" role="tab" aria-controls="roteiros" type="button">Roteiros</button>
-    <button id="aba-lugares" role="tab" aria-controls="lugares" type="button">Lugares</button>
+    <button id="aba-lugares" role="tab" aria-controls="lugares" type="button">Meu roteiro</button>
     <button id="aba-rotas" role="tab" aria-controls="rotas" type="button">Rotas</button>
   </div>
   <div class="roteiros" id="troca">
@@ -137,29 +150,11 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <label>Sair de<select id="saida-nova"></select></label>
     <div class="acoes" style="margin-top:16px"><button id="salvar-novo" class="p" type="submit">Salvar roteiro</button><button id="cancelar-novo" type="button">Cancelar</button></div>
   </form>
-  <p id="erro" role="alert" hidden></p>
 
   <div id="roteiros" role="tabpanel" aria-labelledby="aba-roteiros" hidden></div>
 
   <div id="lugares" role="tabpanel" aria-labelledby="aba-lugares">
     <label id="campo-nome" style="margin-bottom:16px">Nome do roteiro<input id="nome" type="text" maxlength="60" autocomplete="off"></label>
-    <h2>Buscar lugares</h2>
-    <form id="busca" class="busca">
-      <input id="texto" type="search" aria-label="Nome do lugar" placeholder="Nome do lugar ou link do Google Maps" autocomplete="off">
-      <button type="submit">Buscar</button>
-    </form>
-    <div id="categorias" class="categorias" role="group" aria-label="Buscar por categoria" hidden></div>
-    <p id="dica" class="s" style="margin-top:8px"></p>
-    <div id="filtros" class="filtros" hidden>
-      <label>Ordenar por<select id="ordem"><option value="nota">Melhor avaliados</option><option value="votos">Mais avaliações</option><option value="mim">Mais perto de mim</option><option value="perto">Mais perto da saída</option><option value="google">Ordem do Google</option></select></label>
-      <label>Nota mínima<select id="minimo"><option value="0">Qualquer nota</option><option value="4">4,0 ou mais</option><option value="4.5">4,5 ou mais</option></select></label>
-      <label>Preço de R$<input id="preco-de" type="number" min="0" step="10" inputmode="numeric" placeholder="Mínimo"></label>
-      <label>Até R$<input id="preco-ate" type="number" min="0" step="10" inputmode="numeric" placeholder="Máximo"></label>
-      <label class="marca"><input id="so-abertos" type="checkbox"> Abertos agora</label>
-    </div>
-    <p id="contagem" class="s" role="status" style="margin-top:12px"></p>
-    <ul id="resultados" style="margin-top:12px"></ul>
-    <button id="mostrar-mais" type="button" hidden style="margin-top:12px">Mostrar mais</button>
     <div id="do-roteiro"><h2>Meu roteiro</h2>
     <h3 id="partida"></h3>
     <button id="partir-daqui" type="button" style="margin-top:8px">Partir da minha localização</button>
@@ -201,9 +196,49 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
 .trecho.pe{border-left:4px dotted light-dark(#12833f,#6fe39a)}
 .trecho a{display:inline-flex;align-items:center;min-height:44px;margin-right:16px}
 </style>
+  <div id="percurso" hidden>
+  <p class="cores"><span>Carro, moto ou bicicleta</span><span>A pé</span></p>
+  <div class="passo">
+    <button id="antes" type="button">Voltar</button>
+    <p id="legenda" aria-live="polite"></p>
+    <button id="depois" type="button">Avançar</button>
+    <p id="janela" hidden></p>
+  </div>
+  </div>
+<style>
+/* Duas telas: à esquerda, mapa e lista de lugares; à direita, as informações. No celular, uma por vez. */
+.esquerda{display:flex;flex-direction:column;background:var(--bg)}.mapa{flex:none}
+.procurar{padding:16px clamp(16px,2vw,28px) 32px}
+.categorias{flex-wrap:nowrap;overflow-x:auto;margin:12px -4px 0;padding:4px}.categorias button{flex:none}
+.filtros{align-items:end}.filtros details{flex:0 1 auto}.filtros details[open]{flex-basis:100%}.filtros details .filtros{margin-top:4px}
+#resultados{max-height:none;overflow:visible;margin-top:8px}
+#resultados li{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line)}#resultados li.ativo{background:var(--zone)}
+.lugar{flex:1;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;padding:12px 4px;border:0;border-radius:0;background:transparent;text-align:left;font-weight:400;line-height:1.4}
+.lugar .pos{grid-row:span 2;align-self:center;min-width:26px;font-weight:800;text-align:center}.lugar b{font-size:17px}.lugar:hover b{text-decoration:underline}
+#percurso{margin-bottom:20px;padding:16px;border-radius:12px;background:var(--zone)}#percurso .cores{padding:0 0 12px;justify-content:center}
+.cores span::before{border-top-color:light-dark(#0a56a3,#7fbdf5)}.cores span+span::before{border-top-color:light-dark(#12833f,#6fe39a)}
+#percurso .passo{padding:0;min-height:0}.passo button{color:inherit;border-color:var(--soft)}.passo :focus-visible{outline-color:var(--act)}
+#ficha .barra{display:flex;margin-bottom:16px}
+#ficha h2{font-size:28px;margin:0 0 4px;outline:none}#ficha h3{margin:28px 0 8px;font-size:20px}#ficha>p{margin-top:6px}
+.fotos{position:relative;margin-bottom:16px}.fotos .quadro{display:grid;place-items:center;height:clamp(220px,44vh,400px);border-radius:14px;overflow:hidden;background:var(--zone);color:var(--soft)}
+.fotos img{width:100%;height:100%;object-fit:cover;display:block}.fotos .troca{display:flex;align-items:center;gap:8px;margin-top:8px}.fotos .troca span{flex:1;font-size:14px;color:var(--soft)}
+.tem{display:flex;flex-wrap:wrap;gap:6px 18px}.tem li::before{content:"✓";margin-right:6px;font-weight:800;color:light-dark(#12702f,#6fe39a)}
+.comentario{padding:16px 0;border-top:1px solid var(--line)}.comentario header{display:flex;gap:12px;align-items:center;margin-bottom:8px;line-height:1.35}
+.comentario img{width:40px;height:40px;border-radius:50%;flex:none}.comentario p{white-space:pre-line;overflow-wrap:anywhere}
+#erro{position:fixed;z-index:20;left:50%;bottom:20px;transform:translateX(-50%);width:min(560px,calc(100% - 32px));margin:0;display:flex;gap:12px;align-items:center;justify-content:space-between;background:#0d2038;color:#fff;box-shadow:0 4px 18px #0006}#erro button{background:transparent;border-color:#ffffff80}
+.telas{display:none}
+@media(min-width:900px){main{height:100vh}.esquerda,.painel{height:100vh;overflow-y:auto}.mapa,.com-ruas{position:sticky;top:0;z-index:3;height:46vh}.painel{border-left:1px solid var(--line)}}
+@media(max-width:899px){
+main{padding-bottom:64px}body[data-tela=mapa] .painel,body[data-tela=info] .esquerda{display:none}
+.telas{position:fixed;z-index:10;inset:auto 0 0;display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border-top:1px solid var(--line)}
+.telas button{min-height:64px;border:0;border-radius:0;border-top:4px solid transparent}.telas [aria-current=true]{border-top-color:var(--act);color:var(--act)}
+#erro{bottom:80px}}
+</style>
   <div id="rotas" role="tabpanel" aria-labelledby="aba-rotas" hidden></div>
   <p id="fonte" class="s" style="margin-top:24px"></p>
 </section>
+<nav class="telas" aria-label="Telas"><button id="ir-mapa" type="button">Mapa e lugares</button><button id="ir-info" type="button">Informações</button></nav>
+<div id="erro" role="alert" hidden></div>
 </main>
 <script type="module" src="./app.js"></script>
 </body>

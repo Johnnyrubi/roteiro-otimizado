@@ -45,6 +45,27 @@ test('classificação pesa a quantidade de avaliações e respeita os filtros', 
   assert.deepEqual(classificar(lista, { ordem: 'perto', distancia: (l) => -(l.rating ?? 0) }), [0, 2, 1, 3, 4]);
 });
 
+test('classificação por estrelas: maior ou menor nota, sem nota no fim, empate pelo número de avaliações', () => {
+  const lista = [{ rating: 4.5, userRatingCount: 10 }, {}, { rating: 3 }, { rating: 5, userRatingCount: 2 }, { rating: 4.5, userRatingCount: 90 }];
+  assert.deepEqual(classificar(lista, { ordem: 'estrelas' }), [3, 4, 0, 2, 1]);
+  assert.deepEqual(classificar(lista, { ordem: 'menos' }), [2, 4, 0, 3, 1]);
+});
+
+test('dados completos pedem fotos e comentários; a foto não leva a chave no endereço', async () => {
+  const pedidos = [];
+  const cliente = criarClienteGoogle({ chave: 'k', fetch: async (url, o) => { pedidos.push({ url, ...o }); return Response.json({ photoUri: 'https://f' }); } });
+  await cliente.completo('ChIJabcdefghij');
+  await cliente.detalhes('ChIJabcdefghij');
+  const campos = pedidos.map((p) => p.headers['X-Goog-FieldMask'].split(','));
+  for (const c of ['photos', 'reviews', 'editorialSummary', 'rating']) assert.ok(campos[0].includes(c));
+  assert.ok(!campos[1].includes('reviews'), 'a leitura simples continua na faixa mais barata');
+  const nome = 'places/ChIJabcdefghij/photos/Abcdefghijkl';
+  assert.deepEqual(await cliente.foto(nome), { url: 'https://f' });
+  assert.equal(pedidos[2].url, `https://places.googleapis.com/v1/${nome}/media?maxWidthPx=1000&skipHttpRedirect=true`);
+  await assert.rejects(cliente.foto('../x'), /inválida/);
+  assert.deepEqual([cliente.uso.completos, cliente.uso.detalhes, cliente.uso.fotos], [1, 1, 1]);
+});
+
 test('lista: uma consulta com área, nota e horário', async () => {
   let pedido;
   const cliente = criarClienteGoogle({ chave: 'k', fetch: async (url, o) => { pedido = { url, ...o, body: JSON.parse(o.body) }; return Response.json({ places: [{ id: 'a' }] }); } });

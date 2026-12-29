@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
-import { criarClienteGoogle, MAX_LUGARES } from './src/index.js';
+import { criarClienteGoogle, fotoValida, MAX_LUGARES } from './src/index.js';
 import { lerPedidoDeLista } from './src/google/area.js';
 
 try { process.loadEnvFile(); } catch { /* sem .env */ }
@@ -39,10 +39,15 @@ const servidor = createServer(async (req, res) => {
         if (!pedido) return json(400, { erro: 'Busca inválida.' });
         return json(200, await google.listar(pedido.texto, pedido));
       }
-      if (url.pathname === '/api/detalhes') {
+      if (url.pathname === '/api/detalhes' || url.pathname === '/api/completo') {
         const id = url.searchParams.get('id') ?? '';
         if (!/^[\w-]{10,400}$/.test(id)) return json(400, { erro: 'Lugar inválido.' });
-        return json(200, await google.detalhes(id));
+        return json(200, await google[url.pathname.slice(5)](id));
+      }
+      if (url.pathname === '/api/foto') {
+        const nome = url.searchParams.get('nome');
+        if (!fotoValida(nome)) return json(400, { erro: 'Foto inválida.' });
+        return json(200, await google.foto(nome));
       }
       if (url.pathname === '/api/tracado') {
         const pontos = (url.searchParams.get('pontos') ?? '').split(';').map((p) => {

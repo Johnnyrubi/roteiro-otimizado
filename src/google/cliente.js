@@ -11,6 +11,16 @@ const CAMPOS_LUGAR = [
   'googleMapsUri', 'primaryTypeDisplayName',
 ];
 
+// Fotos, comentários e comodidades. Comentários levam a consulta à faixa mais cara (Enterprise + Atmosphere).
+const CAMPOS_COMPLETOS = [
+  ...CAMPOS_LUGAR, 'photos', 'reviews', 'editorialSummary', 'reservable', 'dineIn', 'takeout', 'delivery',
+  'outdoorSeating', 'liveMusic', 'servesBreakfast', 'servesLunch', 'servesDinner', 'servesVegetarianFood',
+  'goodForChildren', 'goodForGroups', 'allowsDogs', 'restroom', 'parkingOptions', 'paymentOptions', 'accessibilityOptions',
+];
+const NOME_DE_FOTO = /^places\/[\w-]{10,400}\/photos\/[\w-]{10,2000}$/;
+/** O nome vira parte do endereço consultado: só passa o formato do Google. */
+export const fotoValida = (nome) => NOME_DE_FOTO.test(nome ?? '');
+
 /**
  * Cliente das APIs do Google. No servidor, a chave fica escondida. No navegador ela fica
  * visível: use uma chave restrita ao endereço do site e só às APIs necessárias.
@@ -24,7 +34,7 @@ export function criarClienteGoogle({
   tempoLimiteMs = 10_000,
 } = {}) {
   if (!chave) throw new Error('Informe a chave da API do Google (GOOGLE_API_KEY).');
-  const uso = { buscas: 0, listas: 0, detalhes: 0, rotas: 0 };
+  const uso = { buscas: 0, listas: 0, detalhes: 0, completos: 0, fotos: 0, rotas: 0 };
 
   async function chamar(tipo, url, campos, corpo) {
     uso[tipo]++;
@@ -33,7 +43,7 @@ export function criarClienteGoogle({
       headers: {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': chave,
-        'X-Goog-FieldMask': campos,
+        ...(campos && { 'X-Goog-FieldMask': campos }),
       },
       body: corpo && JSON.stringify(corpo),
       signal: AbortSignal.timeout(tempoLimiteMs),
@@ -112,6 +122,19 @@ export function criarClienteGoogle({
     detalhes(placeId) {
       const parametros = new URLSearchParams({ languageCode: idioma, regionCode: regiao });
       return chamar('detalhes', `${PLACES}/places/${encodeURIComponent(placeId)}?${parametros}`, CAMPOS_LUGAR.join(','));
+    },
+
+    /** Tudo sobre um lugar: os dados de `detalhes` mais fotos, comentários e comodidades. */
+    completo(placeId) {
+      const parametros = new URLSearchParams({ languageCode: idioma, regionCode: regiao });
+      return chamar('completos', `${PLACES}/places/${encodeURIComponent(placeId)}?${parametros}`, CAMPOS_COMPLETOS.join(','));
+    },
+
+    /** Endereço temporário da imagem de uma foto. Cada foto é uma cobrança; não guarde o endereço. */
+    async foto(nome) {
+      if (!fotoValida(nome)) throw new Error('Foto inválida.');
+      const { photoUri } = await chamar('fotos', `${PLACES}/${nome}/media?maxWidthPx=1000&skipHttpRedirect=true`);
+      return { url: photoUri };
     },
 
     /**

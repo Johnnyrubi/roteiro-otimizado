@@ -1,11 +1,14 @@
 import { lerPedidoDeLista } from '../../../src/google/area.js';
+import { fotoValida } from '../../../src/google/cliente.js';
 
 // Limites por visitante e do app inteiro. Os mensais ficam abaixo da cota gratuita do
-// Google: 10.000 buscas, 1.000 listas, 1.000 detalhes, 10.000 rotas e 10.000 mapas.
+// Google: 10.000 buscas, 1.000 listas, 1.000 detalhes, 1.000 completos, 1.000 fotos, 10.000 rotas e 10.000 mapas.
 export const LIMITES = {
   buscas: { pessoa: 60, dia: 600, mes: 9000 },
   listas: { pessoa: 40, dia: 100, mes: 900 },
   detalhes: { pessoa: 60, dia: 150, mes: 900 },
+  completos: { pessoa: 40, dia: 100, mes: 900 },
+  fotos: { pessoa: 60, dia: 150, mes: 900 },
   rotas: { pessoa: 40, dia: 400, mes: 9000 },
   mapas: { pessoa: 30, dia: 400, mes: 9000 },
 };
@@ -73,11 +76,16 @@ export function criarServico({ google, chaveDoMapa, usuarioDe, consumir, registr
           const r = await google.listar(pedido.texto, pedido);
           return url.searchParams.get('paginas') === '1' ? r : r.lugares;
         };
-      } else if (acao === 'detalhes') {
+      } else if (acao === 'detalhes' || acao === 'completo') {
         const id = url.searchParams.get('id') ?? '';
         if (!/^[\w-]{10,400}$/.test(id)) return json(400, { erro: 'Lugar inválido.' });
-        tipo = 'detalhes';
-        consultar = () => google.detalhes(id);
+        tipo = acao === 'completo' ? 'completos' : 'detalhes';
+        consultar = () => google[acao](id);
+      } else if (acao === 'foto') {
+        const nome = url.searchParams.get('nome');
+        if (!fotoValida(nome)) return json(400, { erro: 'Foto inválida.' });
+        tipo = 'fotos';
+        consultar = () => google.foto(nome);
       } else if (acao === 'tracado') {
         const pontos = lerPontos(url.searchParams.get('pontos'));
         if (!pontos) return json(400, { erro: 'Pontos inválidos.' });

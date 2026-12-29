@@ -9,6 +9,8 @@ function montar(extra = {}) {
     buscarLugares: async (t) => { feitas.push(t); return [{ nome: t }]; },
     listar: async (t, o) => { feitas.push([t, o.dentro]); return { lugares: [{ id: 'a' }], proxima: o.pagina ?? 'tk' }; },
     detalhes: async (id) => { feitas.push(id); return { id }; },
+    completo: async (id) => ({ id, reviews: [] }),
+    foto: async (nome) => ({ url: `https://foto/${nome.length}` }),
     tracado: async (p) => { feitas.push(p.length); return ['x']; },
   };
   const servico = criarServico({
@@ -113,4 +115,18 @@ test('servidor: a lista traz a próxima página só para quem pede', async () =>
   assert.deepEqual(await (await pedir(q)).json(), [{ id: 'a' }]);
   assert.deepEqual(await (await pedir(`${q}&paginas=1&pagina=p2`)).json(), { lugares: [{ id: 'a' }], proxima: 'p2' });
   assert.equal((await pedir(`${q}&pagina=${'x'.repeat(4001)}`)).status, 400);
+});
+
+test('servidor: dados completos e fotos têm limite próprio, e a foto só aceita nomes do Google', async () => {
+  const reservas = [];
+  const { pedir } = montar({ consumir: async (_, tipo, limite) => { reservas.push([tipo, limite]); return 'ok'; } });
+  assert.deepEqual(await (await pedir('completo?id=ChIJabcdefghij')).json(), { id: 'ChIJabcdefghij', reviews: [] });
+  const nome = `places/ChIJabcdefghij/photos/${'A'.repeat(300)}`;
+  assert.match((await (await pedir(`foto?nome=${nome}`)).json()).url, /^https:/);
+  assert.deepEqual(reservas, [['completos', LIMITES.completos], ['fotos', LIMITES.fotos]]);
+  for (const ruim of ['', 'places/x/photos/y', `${nome}/../../outro`, `${nome}?key=1`, 'https://outro.com/foto']) {
+    assert.equal((await pedir(`foto?nome=${encodeURIComponent(ruim)}`)).status, 400, ruim);
+  }
+  assert.equal((await pedir('completo?id=../x')).status, 400);
+  assert.equal(reservas.length, 2);
 });
