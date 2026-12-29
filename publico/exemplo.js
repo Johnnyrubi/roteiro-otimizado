@@ -41,6 +41,7 @@ export const clienteDeExemplo = {
       .map(([placeId, nome, endereco, , , tipo]) => ({ placeId, nome, endereco, hotel: tipo === 'lodging' }));
   },
   tem: (id) => lugares.has(id),
+  dados: (id) => lugares.get(id),
   async detalhes(id) { return lugares.get(id); },
 };
 

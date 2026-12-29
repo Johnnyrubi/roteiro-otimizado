@@ -1,6 +1,7 @@
 /**
  * Mapas com ruas. Os dois têm a mesma interface:
  *   mostrar({ pontos, trechos, passo, aoTocar }) e verTudo()
+ *   aoTocarVazio(f) avisa o ponto { lat, lng } tocado fora dos alfinetes
  *   eu(ponto) marca onde a pessoa está; aoMover(f) avisa quando o mapa para de se mover
  *   achados({ lugares: [{ id, nome, lat, lng, nota, icone, ativo }], aoTocar }), enquadrar(pontos), ir(ponto), area()
  * trechos: [{ caminho: [{lat, lng}], pe, feito, atual }]
@@ -29,8 +30,9 @@ function alfinete(i, atual, { nome, rotulo }) {
   return el;
 }
 
-/** Etiqueta de um resultado da busca: ícone da categoria e nota, ou um ponto se não houver nenhum. */
-function etiqueta({ nota, icone, ativo }) {
+/** Etiqueta de um resultado da busca: ícone da categoria e nota, ou um ponto se não houver nenhum. Com ordem, é um ponto marcado. */
+function etiqueta({ nota, icone, ativo, ordem }) {
+  if (ordem) return Object.assign(document.createElement('div'), { className: 'achado marcado', textContent: ordem });
   const el = document.createElement('div');
   el.className = `achado${ativo ? ' ativo' : ''}${nota || icone ? '' : ' sem'}`;
   el.textContent = [icone ?? (nota && '★'), nota].filter(Boolean).join(' ');
@@ -116,11 +118,12 @@ export async function mapaLivre(alvo) {
     achados({ lugares, aoTocar }) {
       camadaDosAchados.clearLayers();
       for (const l of lugares) {
-        L.marker(l, { icon: L.divIcon({ html: etiqueta(l), className: '', iconSize: [0, 0] }), title: l.nome, alt: l.nome, zIndexOffset: l.ativo ? 900 : 500 })
+        L.marker(l, { icon: L.divIcon({ html: etiqueta(l), className: '', iconSize: [0, 0] }), title: l.nome, alt: l.nome, zIndexOffset: l.ativo || l.ordem ? 900 : 500 })
           .on('click', () => aoTocar(l.id)).addTo(camadaDosAchados);
       }
     },
     enquadrar(pontos) { enquadrado = pontos; ver(pontos); },
+    aoTocarVazio(f) { mapa.on('click', ({ latlng }) => f({ lat: latlng.lat, lng: latlng.lng })); },
     aoMover(f) { mapa.on('moveend', f); },
     eu(ponto) {
       marcaDaPessoa?.remove();
@@ -161,8 +164,9 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
     // No celular o mapa divide a rolagem com a página; na tela larga ele fica fixo ao lado.
     gestureHandling: matchMedia('(min-width:900px)').matches ? 'greedy' : 'cooperative',
   });
+  let tocarVazio = () => {};
   mapa.addListener('click', (e) => {
-    if (!e.placeId) return;
+    if (!e.placeId) { tocarVazio(e.latLng.toJSON()); return; }
     e.stop(); // no lugar do balão do Google, abre a ficha do app
     aoTocarLugar(e.placeId);
   });
@@ -221,13 +225,14 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
       for (const e of etiquetas) e.map = null;
       etiquetas = lugares.map((l) => {
         const e = new AdvancedMarkerElement({
-          map: mapa, position: { lat: l.lat, lng: l.lng }, title: l.nome, content: etiqueta(l), gmpClickable: true, zIndex: l.ativo ? 9 : 5,
+          map: mapa, position: { lat: l.lat, lng: l.lng }, title: l.nome, content: etiqueta(l), gmpClickable: true, zIndex: l.ativo || l.ordem ? 9 : 5,
         });
         e.addEventListener('gmp-click', () => aoTocar(l.id));
         return e;
       });
     },
     enquadrar(pontos) { enquadrado = pontos; ver(pontos); },
+    aoTocarVazio(f) { tocarVazio = f; },
     aoMover(f) { mapa.addListener('idle', f); },
     eu({ lat, lng }) {
       if (marcaDaPessoa) marcaDaPessoa.map = null;

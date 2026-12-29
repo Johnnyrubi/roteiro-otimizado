@@ -66,11 +66,18 @@ gmp-advanced-marker .achado{position:static;transform:none}.achado.sem{width:18p
 .com-ruas .passo button{color:var(--ink);border-color:var(--line)}.com-ruas .passo :focus-visible{outline-color:var(--act)}
 .passo p{text-align:center;line-height:1.3}.passo b{display:block;font-size:18px}
 @media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mapa{position:sticky;top:0;height:100vh}.tela{flex:1;height:auto;min-height:0}#mapa{position:absolute;inset:0}.ferramentas{padding:14px 32px 0}.mapa:not(.com-ruas) h1{font-size:40px;padding:32px 32px 0}.passo{padding:0 32px 24px}.com-ruas .tela{height:auto}.com-ruas .cabeca,.com-ruas .ferramentas{left:20px;right:20px}#ficha{left:20px;right:auto;width:min(400px,calc(100% - 40px))}.com-ruas .cabeca{top:20px}.com-ruas h1{font-size:22px;padding-inline:16px}.com-ruas .ferramentas{top:80px}}
+.mapa:not(.com-ruas) .ferramentas button:not(#criar){display:none}#criar,.com-ruas .ferramentas #criar{background:var(--act);border-color:var(--act);color:var(--on)}
+#aviso-mapa{padding:9px 14px;border-radius:12px;background:#0d2038;color:#fff;font-size:15px;font-weight:600;line-height:26px}.com-ruas #aviso-mapa{box-shadow:0 2px 8px #0004}
+.achado.marcado{min-width:32px;height:32px;padding:0 6px;display:grid;place-items:center;border-radius:16px;background:#d63c1c;font-size:15px}
+#mapa .rotulo{font-size:13px;font-weight:600;fill:#fff}
+.mapa.com-ruas #ir-google{margin:0}.criando #ir-google,.criando .cores,.criando .passo{display:none}.criando .tela{margin-bottom:20px}.criando.com-ruas .tela{margin-bottom:0}.criando #ruas{cursor:crosshair}
 </style>
 <main>
 <section class="mapa" aria-label="Percurso">
   <div class="cabeca"><h1>Roteiro do dia</h1><button id="ir-google" type="button" hidden>Ativar Google Maps</button></div>
-  <div class="ferramentas" id="ferramentas" hidden>
+  <div class="ferramentas" id="ferramentas">
+    <button id="criar" type="button">Criar roteiro</button>
+    <p id="aviso-mapa" role="status" hidden></p>
     <button id="tudo" type="button">Ver rota inteira</button>
     <button id="tracar" type="button">Traçar pelas ruas</button>
     <button id="perto-de-mim" type="button">Perto de mim</button>
@@ -96,7 +103,7 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 .horas{flex:1 1 100%}.horas summary{font-size:14px}.horas .campos{margin-top:0;align-items:end}
 #config{margin-top:28px;padding:4px 16px;border-radius:12px;background:var(--zone)}#config ol{padding-left:20px;list-style:decimal}#config li,#config p{margin-bottom:10px}
 .painel{padding:20px clamp(16px,4vw,40px) 40px}
-.abas{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--zone);margin-bottom:20px}
+.abas{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:12px;background:var(--zone);margin-bottom:20px}
 .abas button{border:0;background:transparent}.abas [aria-selected=true]{background:var(--ink);color:var(--bg)}
 .campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:12px 0}
 label{display:grid;gap:4px;font-size:14px;font-weight:600}
@@ -108,23 +115,34 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
 .linha>div:first-child{flex:1 1 180px}
 .busca{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .ir{width:100%;min-height:52px;margin-top:20px;font-size:18px}
+#criacao{margin-bottom:24px;padding:16px;border-radius:12px;background:var(--zone)}#criacao h2{margin:0 0 4px}#criacao label{margin-top:12px}#criacao .linha{border-color:light-dark(#dccf9c,#4a5138);padding:8px 0}
+#marcados{margin-top:12px}#marcados .num{background:#d63c1c;color:#fff}
+#roteiros .linha.em-uso h3::after{content:"Aberto";margin-left:8px;padding:2px 8px;border-radius:6px;background:var(--sun);color:#0d2038;font-size:13px;font-weight:600;vertical-align:2px}
 #erro{margin-bottom:16px;padding:12px;border-radius:8px;background:var(--zone)}
 </style>
 <section class="painel">
   <div class="abas" role="tablist">
+    <button id="aba-roteiros" role="tab" aria-controls="roteiros" type="button">Roteiros</button>
     <button id="aba-lugares" role="tab" aria-controls="lugares" type="button">Lugares</button>
     <button id="aba-rotas" role="tab" aria-controls="rotas" type="button">Rotas</button>
   </div>
-  <div class="roteiros">
+  <div class="roteiros" id="troca">
     <label>Roteiro<select id="roteiro"></select></label>
-    <button id="novo" type="button">Novo</button>
-    <button id="duplicar" type="button">Duplicar</button>
-    <button id="apagar" type="button">Apagar</button>
   </div>
+  <form id="criacao" hidden>
+    <h2 tabindex="-1">Criar roteiro</h2>
+    <p id="como-marcar" class="s"></p>
+    <ol id="marcados"></ol>
+    <label>Nome do roteiro<input id="nome-novo" type="text" maxlength="60" autocomplete="off"></label>
+    <label>Sair de<select id="saida-nova"></select></label>
+    <div class="acoes" style="margin-top:16px"><button id="salvar-novo" class="p" type="submit">Salvar roteiro</button><button id="cancelar-novo" type="button">Cancelar</button></div>
+  </form>
   <p id="erro" role="alert" hidden></p>
 
+  <div id="roteiros" role="tabpanel" aria-labelledby="aba-roteiros" hidden></div>
+
   <div id="lugares" role="tabpanel" aria-labelledby="aba-lugares">
-    <label style="margin-bottom:16px">Nome do roteiro<input id="nome" type="text" maxlength="60" autocomplete="off"></label>
+    <label id="campo-nome" style="margin-bottom:16px">Nome do roteiro<input id="nome" type="text" maxlength="60" autocomplete="off"></label>
     <h2>Buscar lugares</h2>
     <form id="busca" class="busca">
       <input id="texto" type="search" aria-label="Nome do lugar" placeholder="Nome do lugar ou link do Google Maps" autocomplete="off">
@@ -142,7 +160,7 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <p id="contagem" class="s" role="status" style="margin-top:12px"></p>
     <ul id="resultados" style="margin-top:12px"></ul>
     <button id="mostrar-mais" type="button" hidden style="margin-top:12px">Mostrar mais</button>
-    <h2>Meu roteiro</h2>
+    <div id="do-roteiro"><h2>Meu roteiro</h2>
     <h3 id="partida"></h3>
     <button id="partir-daqui" type="button" style="margin-top:8px">Partir da minha localização</button>
     <p id="chegada" class="linha" style="border:0;padding:4px 0"></p>
@@ -154,7 +172,7 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <label>Trânsito<select id="transito"><option value="1">Livre</option><option value="1.4">Normal (40% mais lento)</option><option value="2">Pesado (o dobro do tempo)</option></select></label></div>
     <h2>Vou visitar</h2>
     <ul id="escolhidos"></ul>
-    <button id="ver" class="p ir" type="button"></button>
+    <button id="ver" class="p ir" type="button"></button></div>
     <details id="config">
       <summary>Google Maps</summary>
       <p id="no-claude" hidden>Aqui dentro do Claude o Google é bloqueado. Abra o <a href="https://johnnyrubi.github.io/roteiro-otimizado/" target="_blank" rel="noopener">site do roteiro</a> para ativar.</p>

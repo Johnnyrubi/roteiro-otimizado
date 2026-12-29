@@ -43,7 +43,7 @@ O site é a branch `gh-pages`. Para atualizar, faça o commit e rode `./publicar
 - **Link do Google Maps:** cole o endereço completo da página de um lugar. Traz nome e posição; o horário é informado à mão.
 - **Google Maps no site:** o botão "Ativar Google Maps" usa o servidor no Supabase (veja abaixo). Ninguém digita chave.
 
-Dá para ter vários roteiros, salvos no navegador.
+Dá para ter vários roteiros, salvos no navegador. A aba Roteiros lista todos. O botão "Criar roteiro", no mapa, abre a marcação: cada ponto tocado entra no roteiro novo.
 
 ### No Codespaces
 

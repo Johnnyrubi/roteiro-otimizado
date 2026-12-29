@@ -68,6 +68,20 @@ export function resultadoDoLink({ nome, lat, lng, endereco = 'Link do Google Map
   return resultado(lugar({ id: `link-${lat}_${lng}`, nome, endereco, lat, lng }));
 }
 
+let filaDeNomes = Promise.resolve();
+/** Rua ou lugar mais próximo de um ponto, ou null. Uma consulta por vez, com pausa, como pede o Nominatim. */
+export function nomeDoPonto({ lat, lng }) {
+  const consulta = filaDeNomes.then(async () => {
+    const parametros = new URLSearchParams({ lat, lon: lng, format: 'jsonv2', zoom: '18', 'accept-language': 'pt-BR' });
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?${parametros}`, { signal: AbortSignal.timeout(8_000) });
+    if (!r.ok) return null;
+    const { name, address: a = {} } = await r.json();
+    return name || [a.road, a.house_number].filter(Boolean).join(', ') || null;
+  }).catch(() => null);
+  filaDeNomes = consulta.then(() => new Promise((ok) => { setTimeout(ok, 1100); }));
+  return consulta;
+}
+
 const cache = new Map();
 /** Só por clique: a política do Nominatim proíbe sugestões a cada tecla e mais de 1 busca por segundo. */
 export async function buscarNoOsm(texto, perto) {

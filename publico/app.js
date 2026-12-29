@@ -1,7 +1,7 @@
 import {
   avaliarOrdem, classificar, faixaDePreco, horariosNoDia, lerLugares, linkDeNavegacao, montarViagem, precoDaCorrida, proximosDias, situacao, trajetoAPe, trajetosPorCoordenadas,
 } from './src/index.js';
-import { buscarNoOsm, lerLinkDoMaps, resultadoDoLink } from './busca.js';
+import { buscarNoOsm, lerLinkDoMaps, nomeDoPonto, resultadoDoLink } from './busca.js';
 import { clienteDeExemplo, roteirosDeExemplo } from './exemplo.js';
 import { decodificarLinha, mapaGoogle, mapaLivre, medirRuas, tracarLivre } from './mapa.js';
 import { criarConta } from './conta.js';
@@ -48,6 +48,7 @@ const CATEGORIAS = [ // [nome, busca no Google, ícone]
   ['Bares', 'bares', '🍺'], ['Pontos turísticos', 'pontos turísticos', '📷'],
 ];
 const PRECOS = { PRICE_LEVEL_INEXPENSIVE: 'R$', PRICE_LEVEL_MODERATE: 'R$$', PRICE_LEVEL_EXPENSIVE: 'R$$$', PRICE_LEVEL_VERY_EXPENSIVE: 'R$$$$' };
+const SEMPRE_ABERTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '00:00', fecha: '00:00' }] };
 const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:00', fecha: '18:00' }] };
 
 const novoRoteiro = (dados) => ({
@@ -70,6 +71,7 @@ function atualizarFormato({ data, saida, volta, ordem, andar, ...antigo }) {
 let roteiros = [];
 let estado = novoRoteiro(); // o roteiro aberto; sempre um item de roteiros
 let aba = 'lugares';
+let criacao = null; // { nome, saida, pontos: [{ placeId, nome, dados, lat, lng, solto }] } enquanto se marca um roteiro novo no mapa
 let google = null; // cliente do Google, pelo servidor
 let exemplo = true; // sem Google: exemplos, OpenStreetMap e links
 const abertos = new Set(); // lugares com o horário aberto para edição
@@ -397,18 +399,20 @@ function mostrarErro(texto) {
 
 function desenhar() {
   const foco = document.activeElement?.dataset?.a;
-  for (const nome of ['lugares', 'rotas']) {
-    $(nome).hidden = aba !== nome;
+  for (const nome of ['roteiros', 'lugares', 'rotas']) {
+    $(nome).hidden = criacao ? nome !== 'lugares' : aba !== nome;
     $(`aba-${nome}`).setAttribute('aria-selected', aba === nome);
   }
   $('roteiro').innerHTML = roteiros.map((r) => `<option value="${esc(r.id)}" ${r === estado ? 'selected' : ''}>${esc(r.nome)}</option>`).join('');
-  $('apagar').disabled = roteiros.length < 2;
+  $('troca').hidden = Boolean(criacao) || aba === 'roteiros';
   $('nome').value = estado.nome;
   $('maximo').value = estado.maxPorDia;
   $('campo-maximo').hidden = estado.dias.length < 2;
   $('mais-dia').disabled = estado.dias.length >= MAX_DIAS;
   $('transporte').value = estado.transporte;
   $('transito').value = estado.transito;
+  desenharCriacao();
+  desenharRoteiros();
   desenharLugares();
   desenharRotas();
   desenharMapa();
@@ -462,10 +466,13 @@ function resultadosVisiveis() {
 function linhaDoResultado([x, i], cheio) {
   const d = x.doGoogle;
   const detalhes = d ? `<span class="s">${[avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), textoDoPreco(d), `${emKm(kmDaSaida(d))} da saída`, eu && `${emKm(kmDeMim(d))} de você`].filter(Boolean).join(' · ')}</span><br><span class="s">${textoDaSituacao(d)}</span><br>` : '';
+  const marcado = criacao?.pontos.some((p) => p.placeId === x.placeId);
+  const botoes = criacao ? `<button type="button" data-a="por-${i}" aria-pressed="${marcado}">${marcado ? 'Desmarcar' : 'Marcar'}</button>`
+    : `${x.hotel ? '' : `<button type="button" data-a="por-${i}" ${cheio ? 'disabled' : ''}>Adicionar</button>`}
+    <button type="button" data-a="sair-${i}">Partir daqui</button><button type="button" data-a="terminar-${i}">Terminar aqui</button>`;
   const nome = d || x.dados ? `<button type="button" class="nome-lugar" data-a="ver-${i}">${esc(x.nome)}</button>` : esc(x.nome);
   return `<li class="linha"><div><h3>${nome}</h3>${detalhes}<span class="s">${esc(x.endereco)}${x.semHorario && !d ? '. Sem horário' : ''}</span></div>
-    ${x.hotel ? '' : `<button type="button" data-a="por-${i}" ${cheio ? 'disabled' : ''}>Adicionar</button>`}
-    <button type="button" data-a="sair-${i}">Partir daqui</button><button type="button" data-a="terminar-${i}">Terminar aqui</button></li>`;
+    ${botoes}</li>`;
 }
 
 /** Mostra os dados de um lugar sobre o mapa. */
@@ -496,7 +503,7 @@ function desenharFicha() {
     return;
   }
   const rolagem = alvo.scrollTop;
-  const naLista = estado.escolhidos.some((l) => l.placeId === d.id);
+  const naLista = (criacao?.pontos ?? estado.escolhidos).some((l) => l.placeId === d.id);
   const site = /^https?:\/\//.test(d.websiteUri ?? '') ? d.websiteUri : null;
   const noMaps = /^https:\/\//.test(d.googleMapsUri ?? '') ? d.googleMapsUri : null;
   const linha = [avaliacao(d), esc(d.primaryTypeDisplayName?.text ?? ''), textoDoPreco(d)].filter(Boolean).join(' · ');
@@ -508,8 +515,8 @@ function desenharFicha() {
   alvo.innerHTML = `<header><h2 tabindex="-1">${esc(d.displayName?.text ?? 'Lugar')}</h2>${fechar}</header>
     ${linha ? `<p>${linha}</p>` : ''}<p>${textoDaSituacao(d)}</p>
     <div class="acoes">${naLista ? '<button type="button" data-a="fichatirar-0">Remover do roteiro</button>'
-      : `<button type="button" class="p" data-a="fichapor-0" ${estado.escolhidos.length >= MAX_NA_VIAGEM ? 'disabled' : ''}>Adicionar ao roteiro</button>`}
-      <button type="button" data-a="fichasair-0">Partir daqui</button></div>
+      : `<button type="button" class="p" data-a="fichapor-0" ${!criacao && estado.escolhidos.length >= MAX_NA_VIAGEM ? 'disabled' : ''}>Adicionar ao roteiro</button>`}
+      ${criacao ? '' : '<button type="button" data-a="fichasair-0">Partir daqui</button>'}</div>
     ${d.regularOpeningHours || d.currentOpeningHours ? semanaToda(d) : ''}
     <p class="s">${esc(d.formattedAddress ?? '')}</p>${contato ? `<p>${contato}</p>` : ''}`;
   alvo.scrollTop = rolagem;
@@ -568,7 +575,7 @@ function desenharLugares() {
   $('mostrar-mais').hidden = !paraMostrarMais().length;
   const semPreco = filtro.preco ? resultados.filter((r) => r.doGoogle && !faixaDePreco(r.doGoogle)).length : 0;
   if (comNotas) $('contagem').textContent = `${visiveis.length} de ${resultados.length} lugares. ${semPreco ? `${semPreco} sem preço no Google ficaram de fora. ` : ''}A classificação considera a nota e o número de avaliações. Dados: Google Maps.`;
-  $('resultados').innerHTML = visiveis.filter(([x]) => !ids.has(x.placeId)).map((x) => linhaDoResultado(x, cheio)).join('');
+  $('resultados').innerHTML = visiveis.filter(([x]) => criacao || !ids.has(x.placeId)).map((x) => linhaDoResultado(x, cheio)).join('');
   $('ver').textContent = ids.size ? `Ver rotas para ${ids.size} ${ids.size === 1 ? 'lugar' : 'lugares'}` : 'Ver rotas';
   $('ver').disabled = !ids.size || !estado.partida;
 }
@@ -733,6 +740,138 @@ function posicionar(pontos, w, h) {
   return pos;
 }
 
+// ---------- criar roteiro no mapa ----------
+/** Lugares que podem ser tocados: os marcados e os que estão na lista de resultados. */
+function candidatos() {
+  const itens = new Map();
+  const marcados = new Map(criacao.pontos.map((p) => [p.placeId, p]));
+  for (const [r] of resultadosVisiveis()) {
+    const dados = r.doGoogle ?? r.dados ?? clienteDeExemplo.dados(r.placeId);
+    if (dados && !itens.has(r.placeId)) itens.set(r.placeId, marcados.get(r.placeId) ?? { ...r, ...posicaoDe(dados) });
+  }
+  for (const [id, p] of marcados) itens.set(id, p); // os que saíram da lista vão para o fim, sem mexer nos outros
+  return [...itens.values()];
+}
+const ordemDoMarcado = (id) => criacao.pontos.findIndex((p) => p.placeId === id) + 1;
+
+async function comecarCriacao() {
+  criacao = { nome: `Roteiro ${roteiros.length + 1}`, saida: 'primeiro', pontos: [] };
+  ficha = null;
+  mostrarErro('');
+  if (exemplo && !resultados.length) resultados = await clienteDeExemplo.buscarLugares('');
+  desenhar();
+  const pontos = candidatos();
+  if (exemplo && pontos.length) ruas?.enquadrar(pontos);
+  document.querySelector('.mapa').scrollIntoView({ block: 'start' });
+}
+function sairDaCriacao() {
+  criacao = null;
+  ficha = null;
+  desenhar();
+}
+
+/** Marca o lugar, ou desmarca se já estava marcado. */
+function marcar(item) {
+  if (ordemDoMarcado(item.placeId)) criacao.pontos = criacao.pontos.filter((p) => p.placeId !== item.placeId);
+  else if (criacao.pontos.length >= MAX_NA_VIAGEM) { mostrarErro(`Um roteiro aceita até ${MAX_NA_VIAGEM} pontos.`); return; } else criacao.pontos.push(item);
+  mostrarErro('');
+  desenhar();
+}
+/** Toque em um lugar do próprio mapa do Google. */
+async function marcarDoMapa(id) {
+  const esta = criacao;
+  const conhecido = candidatos().find((c) => c.placeId === id);
+  if (conhecido) { marcar(conhecido); return; }
+  try {
+    const d = await cliente.detalhes(id);
+    if (criacao === esta) marcar({ placeId: id, nome: d.displayName?.text, semHorario: !d.regularOpeningHours, ...posicaoDe(d) });
+  } catch (erro) { mostrarErro(erro.message); }
+}
+/** Toque em uma rua ou área sem lugar: vira um ponto do roteiro, aberto o dia todo. */
+async function marcarVazio({ lat, lng }) {
+  if (!criacao) return;
+  const [a, b] = [Number(lat.toFixed(6)), Number(lng.toFixed(6))];
+  criacao.soltos = (criacao.soltos ?? 0) + 1;
+  const { placeId, nome, dados } = resultadoDoLink({ nome: `Ponto ${criacao.soltos}`, endereco: 'Marcado no mapa', lat: a, lng: b });
+  const ponto = { placeId, nome, dados, solto: true, lat: a, lng: b };
+  marcar(ponto);
+  if (!exemplo) return; // com o mapa do Google, a posição não vai para outro serviço
+  const rua = await nomeDoPonto(ponto);
+  if (!rua || !criacao?.pontos.includes(ponto)) return;
+  ponto.nome = rua;
+  ponto.dados = { ...dados, displayName: { text: rua } };
+  desenhar();
+}
+
+function salvarCriacao() {
+  const { pontos, saida } = criacao;
+  const limpo = ({ placeId, nome, dados }) => ({ placeId, nome, dados });
+  const partida = saida === 'atual' ? estado.partida : limpo(pontos[0]);
+  const escolhidos = pontos.filter((p) => p.placeId !== partida.placeId).map((p) => ({
+    ...limpo(p), ...(p.solto ? { horario: SEMPRE_ABERTO } : p.semHorario && { horario: HORARIO_SUPOSTO, suposto: true }),
+  }));
+  const roteiro = novoRoteiro({ nome: $('nome-novo').value.trim() || criacao.nome, partida, escolhidos });
+  criacao = null;
+  incluir(roteiro, 'rotas');
+}
+
+function desenharCriacao() {
+  document.querySelector('.mapa').classList.toggle('criando', Boolean(criacao));
+  $('criacao').hidden = !criacao;
+  document.querySelector('.abas').hidden = Boolean(criacao);
+  for (const id of ['campo-nome', 'do-roteiro', 'criar', 'tudo', 'tracar']) $(id).hidden = Boolean(criacao);
+  $('aviso-mapa').hidden = !criacao;
+  if (!criacao) return;
+  const n = criacao.pontos.length;
+  $('aviso-mapa').textContent = n ? `${n} ${n === 1 ? 'ponto marcado' : 'pontos marcados'}` : 'Toque no mapa para marcar';
+  $('como-marcar').textContent = ruas ? 'Toque nos lugares ou em qualquer ponto do mapa. Toque de novo em um lugar marcado para tirar.'
+    : 'Toque nos lugares do mapa para marcar. Toque de novo para tirar.';
+  $('marcados').innerHTML = criacao.pontos.map((p, i) => `<li class="linha"><span class="num">${i + 1}</span><div style="flex:1 1 120px"><h3>${esc(p.nome ?? 'Lugar')}</h3></div>
+    <button type="button" data-a="desmarcar-${i}" aria-label="Tirar ${esc(p.nome ?? 'lugar')}">Tirar</button></li>`).join('');
+  if (document.activeElement !== $('nome-novo')) $('nome-novo').value = criacao.nome;
+  const atualNome = estado.partida && (estado.partida.nome ?? lidos?.partida.nome ?? 'saída do roteiro aberto');
+  $('saida-nova').innerHTML = `<option value="primeiro">${esc(n ? `${criacao.pontos[0].nome ?? 'Lugar'} (primeiro ponto)` : 'Primeiro ponto marcado')}</option>${atualNome ? `<option value="atual">${esc(atualNome)}</option>` : ''}`;
+  $('saida-nova').value = criacao.saida;
+  const paradas = criacao.saida === 'atual' ? criacao.pontos.filter((p) => p.placeId !== estado.partida.placeId).length : n - 1;
+  $('salvar-novo').disabled = paradas < 1;
+  $('salvar-novo').textContent = paradas < 1 ? `Marque ${criacao.saida === 'atual' ? 'um ponto' : 'dois pontos'} para salvar` : 'Salvar roteiro';
+}
+
+/** Lista dos roteiros salvos. */
+function desenharRoteiros() {
+  const linhas = roteiros.map((r, i) => {
+    const n = r.escolhidos.length;
+    const datas = r.dias.length > 1 ? `${rotulo(r.dias[0].data)} a ${rotulo(r.dias.at(-1).data)}` : rotulo(r.dias[0].data);
+    return `<li class="linha ${r === estado ? 'em-uso' : ''}"><div style="flex-basis:220px"><h3>${esc(r.nome)}</h3><span class="s">${n ? `${n} ${n === 1 ? 'lugar' : 'lugares'}` : 'Sem lugares'} · ${datas}${r.partida?.nome ? `<br>Saindo de ${esc(r.partida.nome)}` : ''}</span></div>
+      <button type="button" data-a="abrirroteiro-${i}" aria-label="Abrir ${esc(r.nome)}">Abrir</button>
+      <button type="button" data-a="duplicar-${i}" aria-label="Duplicar ${esc(r.nome)}">Duplicar</button>
+      <button type="button" data-a="apagar-${i}" aria-label="Apagar ${esc(r.nome)}" ${roteiros.length < 2 ? 'disabled' : ''}>Apagar</button></li>`;
+  }).join('');
+  $('roteiros').innerHTML = `<button type="button" class="p ir" style="margin-top:0" data-a="criar-0">Criar roteiro no mapa</button>
+    <div class="topo"><h2>Roteiros salvos</h2>${historico.length ? '<button type="button" data-a="desfazer">Desfazer</button>' : ''}</div>
+    <ul>${linhas}</ul><p class="s" style="margin-top:12px">Os roteiros ficam salvos neste navegador.</p>`;
+}
+
+/** Sem o mapa de ruas: os lugares no desenho esquemático, com nome onde couber. */
+function desenharEsquemaDaCriacao(svg, w, h) {
+  const itens = candidatos();
+  if (!itens.length) { svg.innerHTML = ''; return; }
+  const pos = posicionar(itens, w, h);
+  const caixas = pos.map((p) => [p.x - 20, p.y - 20, p.x + 20, p.y + 20]);
+  const livre = (c) => c[0] > 2 && c[2] < w - 2 && c[1] > 2 && c[3] < h - 2 && !caixas.some((o) => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
+  svg.innerHTML = itens.map((c, i) => {
+    const { x, y } = pos[i];
+    const nome = c.nome ?? 'Lugar';
+    const meia = nome.length * 3.7;
+    const lado = [[x, y + 29], [x, y - 29], [x + 25 + meia, y], [x - 25 - meia, y]].find(([a, b]) => livre([a - meia, b - 8, a + meia, b + 8]));
+    if (lado) caixas.push([lado[0] - meia, lado[1] - 8, lado[0] + meia, lado[1] + 8]);
+    const n = ordemDoMarcado(c.placeId);
+    return `<g class="no" data-a="marcar-${i}" role="button" tabindex="0" aria-pressed="${n > 0}" aria-label="${esc(nome)}"><title>${esc(nome)}</title>
+      <circle cx="${x}" cy="${y}" r="22" fill="transparent"/><circle cx="${x}" cy="${y}" r="${n ? 18 : 11}" fill="${n ? '#d63c1c' : '#fff'}" stroke="#fff" stroke-width="3"/>
+      ${n ? `<text x="${x}" y="${y}" fill="#fff">${n}</text>` : ''}${lado ? `<text class="rotulo" x="${lado[0]}" y="${lado[1]}">${esc(nome)}</text>` : ''}</g>`;
+  }).join('');
+}
+
 function desenharMapa() {
   desenharEsquema();
   desenharRuas();
@@ -759,6 +898,15 @@ let esperaDoTracado;
 function desenharRuas() {
   clearTimeout(esperaDoTracado);
   if (!ruas) return;
+  if (criacao) {
+    ruas.limpar();
+    $('na-area').hidden = !faltamNaArea().length;
+    const lugares = candidatos().map((c) => ({
+      id: c.placeId, lat: c.lat, lng: c.lng, nome: c.nome ?? 'Lugar', icone: c.icone, nota: c.doGoogle?.rating && nota1(c.doGoogle.rating), ordem: ordemDoMarcado(c.placeId),
+    }));
+    ruas.achados({ lugares, aoTocar: marcarDoMapa });
+    return;
+  }
   desenharAchados();
   const doDia = roteiroDoDia();
   $('tudo').disabled = !doDia;
@@ -805,16 +953,16 @@ async function abrirRuas(chaveDoMapa) {
   const esconder = () => {
     ruas = null;
     document.querySelector('.mapa').classList.remove('com-ruas');
-    $('ferramentas').hidden = true;
   };
   addEventListener('mapa-recusado', () => { esconder(); mostrarErro('O Google recusou a chave do mapa. Confira se a Maps JavaScript API está ativa e se a chave aceita este endereço.'); });
   try {
-    ruas = await (exemplo ? mapaLivre($('ruas')) : mapaGoogle($('ruas'), chaveDoMapa, (id) => abrirFicha(id)));
+    ruas = await (exemplo ? mapaLivre($('ruas')) : mapaGoogle($('ruas'), chaveDoMapa, (id) => (criacao ? marcarDoMapa(id) : abrirFicha(id))));
     document.querySelector('.mapa').classList.add('com-ruas');
-    $('ferramentas').hidden = false;
+    ruas.aoTocarVazio(marcarVazio);
     if (eu) ruas.eu(eu);
     ruas.aoMover(aoMoverMapa);
     if (exemplo) $('fonte').textContent = $('fonte').textContent.replace(' O mapa é esquemático.', '');
+    desenharCriacao();
     desenharRuas();
   } catch (erro) {
     esconder();
@@ -828,6 +976,7 @@ function desenharEsquema() {
   const [w, h] = [svg.clientWidth, svg.clientHeight];
   if (!w || !h) return;
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  if (criacao) { desenharEsquemaDaCriacao(svg, w, h); return; }
   const doDia = roteiroDoDia();
   const n = doDia?.etapas.length ?? 0;
   $('antes').disabled = !n || estado.passo === 0;
@@ -895,15 +1044,27 @@ const mudarDuracao = (i, delta) => {
 const acoes = {
   fixo: (i) => { const l = estado.escolhidos[i]; mudar({ escolhidos: editar(l.placeId, { prioridade: l.prioridade > 1 ? 1 : 10 }) }); },
   tirar: (i) => mudar({ escolhidos: estado.escolhidos.filter((_, j) => j !== i) }),
+  criar: comecarCriacao,
+  marcar: (i) => marcar(candidatos()[i]),
+  desmarcar: (i) => marcar(criacao.pontos[i]),
+  abrirroteiro: (i) => { aba = 'rotas'; abrirRoteiro(roteiros[i].id); },
+  duplicar: (i) => incluir(novoRoteiro({ ...JSON.parse(JSON.stringify(roteiros[i])), id: novoRoteiro().id, nome: `${roteiros[i].nome} (cópia)` }), 'roteiros'),
+  apagar: (i) => {
+    guardarHistorico();
+    const saiu = roteiros[i];
+    roteiros = roteiros.filter((r) => r !== saiu);
+    if (saiu === estado) abrirRoteiro(roteiros[0].id); else desenhar();
+  },
   por: (i) => {
+    if (criacao) { marcarDoMapa(resultados[i].placeId); return; }
     const { placeId, nome, dados, semHorario } = resultados[i];
     mudar({ escolhidos: [...estado.escolhidos, { placeId, nome, dados, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }] });
   },
   ver: (i) => abrirFicha(resultados[i].placeId, { mover: true }),
   escolhido: (i) => abrirFicha(estado.escolhidos[i].placeId, { mover: true }),
   fechar: fecharFicha,
-  fichapor: () => { const { semHorario, ...l } = itemDaFicha(); mudar({ escolhidos: [...estado.escolhidos, { ...l, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }] }); },
-  fichatirar: () => mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== ficha.id) }),
+  fichapor: () => { if (criacao) { marcarDoMapa(ficha.id); return; } const { semHorario, ...l } = itemDaFicha(); mudar({ escolhidos: [...estado.escolhidos, { ...l, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }] }); },
+  fichatirar: () => (criacao ? marcarDoMapa(ficha.id) : mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== ficha.id) })),
   fichasair: () => { const { placeId, nome, dados } = itemDaFicha(); mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} }); },
   categoria: (i) => mudarCategorias(ativas.includes(i) ? ativas.filter((x) => x !== i) : [...ativas, i]),
   sair: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} }); },
@@ -967,6 +1128,7 @@ $('tracar').onclick = () => tracar();
 $('antes').onclick = () => irPara(estado.passo - 1);
 $('depois').onclick = () => irPara(estado.passo + 1);
 const abrir = (nome) => { aba = nome; desenhar(); };
+$('aba-roteiros').onclick = () => abrir('roteiros');
 $('aba-lugares').onclick = () => abrir('lugares');
 $('aba-rotas').onclick = () => abrir('rotas');
 $('ver').onclick = () => { abrir('rotas'); $('aba-rotas').scrollIntoView({ block: 'nearest' }); };
@@ -1002,15 +1164,12 @@ document.addEventListener('change', (e) => {
 });
 $('nome').onchange = (e) => mudar({ nome: e.target.value.trim() || 'Sem nome' });
 $('roteiro').onchange = (e) => abrirRoteiro(e.target.value);
-const incluir = (roteiro) => { guardarHistorico(); roteiros.push(roteiro); aba = 'lugares'; abrirRoteiro(roteiro.id); };
-$('novo').onclick = () => incluir(novoRoteiro({ nome: `Roteiro ${roteiros.length + 1}`, partida: estado.partida, chegada: estado.chegada, dias: estado.dias.map((d) => ({ ...d })) }));
-$('duplicar').onclick = () => incluir(novoRoteiro({ ...JSON.parse(JSON.stringify(estado)), id: novoRoteiro().id, nome: `${estado.nome} (cópia)` }));
-$('apagar').onclick = () => {
-  guardarHistorico();
-  roteiros = roteiros.filter((r) => r !== estado);
-  aba = 'rotas'; // onde fica o botão Desfazer
-  abrirRoteiro(roteiros[0].id);
-};
+const incluir = (roteiro, destino) => { guardarHistorico(); roteiros.push(roteiro); aba = destino; abrirRoteiro(roteiro.id); };
+$('criar').onclick = comecarCriacao;
+$('cancelar-novo').onclick = sairDaCriacao;
+$('criacao').onsubmit = (e) => { e.preventDefault(); if (!$('salvar-novo').disabled) salvarCriacao(); };
+$('nome-novo').oninput = (e) => { criacao.nome = e.target.value; };
+$('saida-nova').onchange = (e) => { criacao.saida = e.target.value; desenhar(); };
 $('escolhidos').addEventListener('toggle', (e) => {
   const quais = e.target.matches('.semanal') ? semanasAbertas : abertos;
   if (e.target.open) quais.add(e.target.dataset.id); else quais.delete(e.target.dataset.id);
@@ -1110,13 +1269,13 @@ let esperaDoMapa;
 /** Quando o mapa para, busca as categorias ligadas se a área for nova. No limite, sobra o botão. */
 function aoMoverMapa() {
   clearTimeout(esperaDoMapa);
-  if (!ativas.length || aba !== 'lugares') return;
+  if (!ativas.length || (aba !== 'lugares' && !criacao)) return;
   esperaDoMapa = setTimeout(() => {
     if (buscando) { aoMoverMapa(); return; }
     const faltam = faltamNaArea();
     if (faltam.length && !autoParou && gastarAutomatica(faltam.length)) naArea(faltam);
     else { // só atualiza os botões: a lista e o mapa não mudaram
-      $('na-area').hidden = aba !== 'lugares' || !faltam.length;
+      $('na-area').hidden = (aba !== 'lugares' && !criacao) || !faltam.length;
       $('mostrar-mais').hidden = !paraMostrarMais().length;
     }
   }, 900);
