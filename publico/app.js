@@ -49,12 +49,21 @@ const CATEGORIAS = [ // [nome, busca no Google, ícone]
 ];
 const PRECOS = { PRICE_LEVEL_INEXPENSIVE: 'R$', PRICE_LEVEL_MODERATE: 'R$$', PRICE_LEVEL_EXPENSIVE: 'R$$$', PRICE_LEVEL_VERY_EXPENSIVE: 'R$$$$' };
 const SEMPRE_ABERTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '00:00', fecha: '00:00' }] };
+const CORES_DOS_DIAS = ['#0a56a3', '#a8321a', '#12702f', '#6b2fa0', '#8a5300', '#0b6b73', '#a01c5c'];
+const RESERVAS = { hospedagem: ['Hospedagem', '🛏️'], voo: ['Voo', '✈️'], onibus: ['Trem ou ônibus', '🚆'], carro: ['Aluguel de carro', '🚗'], restaurante: ['Restaurante', '🍽️'], ingresso: ['Ingresso', '🎟️'], outro: ['Outra', '📎'] };
+const GASTOS = { transporte: 'Transporte', hospedagem: 'Hospedagem', comida: 'Comida', passeio: 'Passeios', compras: 'Compras', outro: 'Outros' };
+const GASTO_DA_RESERVA = { hospedagem: 'hospedagem', voo: 'transporte', onibus: 'transporte', carro: 'transporte', restaurante: 'comida', ingresso: 'passeio', outro: 'outro' };
+const MODELOS = {
+  Mala: ['Documento com foto', 'Carregador do celular', 'Remédios de uso diário', 'Roupas', 'Protetor solar', 'Escova e pasta de dentes', 'Garrafa de água'],
+  'Antes de viajar': ['Confirmar reservas', 'Separar ingressos', 'Avisar o banco', 'Conferir a previsão do tempo', 'Deixar a casa em ordem'],
+};
 const HORARIO_SUPOSTO = { semana: [0, 1, 2, 3, 4, 5, 6], periodos: [{ abre: '09:00', fecha: '18:00' }] };
 
 const novoRoteiro = (dados) => ({
   id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, nome: 'Novo roteiro',
   partida: null, chegada: null, escolhidos: [], dias: [{ data: proximoPasseio(), saida: '09:00', volta: '22:00' }], dia: 0,
-  maxPorDia: 4, transporte: 'auto', transito: 1.4, prioridade: 1, plano: null, modos: {}, passo: 0, ...dados,
+  maxPorDia: 4, transporte: 'auto', transito: 1.4, prioridade: 1, plano: null, modos: {}, passo: 0,
+  reservas: [], gastos: [], orcamento: null, pessoas: 1, listas: [], ...dados,
 });
 /** Converte roteiros guardados pela versão de um dia só. */
 function atualizarFormato({ data, saida, volta, ordem, andar, ...antigo }) {
@@ -70,7 +79,13 @@ function atualizarFormato({ data, saida, volta, ordem, andar, ...antigo }) {
 
 let roteiros = [];
 let estado = novoRoteiro(); // o roteiro aberto; sempre um item de roteiros
-let aba = 'lugares';
+const PAINEIS = ['roteiros', 'rotas', 'reservas', 'gastos', 'listas', 'lugares'];
+let aba = 'rotas';
+let todosOsDias = true; // o mapa mostra os outros dias ao fundo
+let diaDestino = null; // data que recebe os próximos lugares adicionados
+let futuro = []; // o que foi desfeito e pode ser refeito
+const fechados = new Set(); // dias recolhidos no itinerário
+const expandidos = new Set(); // detalhes abertos no itinerário
 let criacao = null; // { nome, saida, pontos: [{ placeId, nome, dados, lat, lng, solto }] } enquanto se marca um roteiro novo no mapa
 let google = null; // cliente do Google, pelo servidor
 let exemplo = true; // sem Google: exemplos, OpenStreetMap e links
@@ -378,13 +393,30 @@ function mudar(mudanca) {
   Object.assign(estado, mudanca);
   atualizar();
 }
+const retrato = () => JSON.stringify({ roteiros, ativo: estado.id });
 function guardarHistorico() {
-  historico.push(JSON.stringify({ roteiros, ativo: estado.id }));
+  futuro = [];
+  historico.push(retrato());
   if (historico.length > 30) historico.shift();
+}
+/** Mudança que não mexe na rota: reservas, gastos e listas. */
+function anotar(mudanca) {
+  guardarHistorico();
+  Object.assign(estado, mudanca);
+  desenhar();
+}
+/** Desfaz ou refaz, trocando o estado atual com o topo da outra pilha. */
+function voltarPara(de, para) {
+  if (!de.length) return;
+  para.push(retrato());
+  const antes = JSON.parse(de.pop());
+  roteiros = antes.roteiros;
+  abrirRoteiro(antes.ativo);
 }
 /** Troca o roteiro aberto. */
 function abrirRoteiro(id) {
   estado = roteiros.find((r) => r.id === id) ?? roteiros[0];
+  diaDestino = null;
   ficha = null;
   atualizar();
 }
@@ -405,15 +437,20 @@ function mostrarTela(nome) {
 }
 
 function desenhar() {
-  const foco = document.activeElement?.dataset?.a;
-  for (const nome of ['roteiros', 'lugares', 'rotas']) {
+  const ativo = document.activeElement;
+  const foco = ativo?.dataset?.a;
+  const campo = ativo?.id && ativo.closest('.painel') && ativo.matches('textarea, input') ? { id: ativo.id, valor: ativo.value, cursor: ativo.type === 'text' || ativo.tagName === 'TEXTAREA' ? ativo.selectionStart : null } : null;
+  for (const nome of PAINEIS) {
     $(nome).hidden = Boolean(criacao || ficha) || aba !== nome;
-    $(`aba-${nome}`).setAttribute('aria-selected', aba === nome);
+    if (nome !== 'roteiros') $(`aba-${nome}`).setAttribute('aria-selected', aba === nome);
   }
-  $('roteiro').innerHTML = roteiros.map((r) => `<option value="${esc(r.id)}" ${r === estado ? 'selected' : ''}>${esc(r.nome)}</option>`).join('');
-  $('percurso').hidden = $('rotas').hidden;
-  $('troca').hidden = Boolean(criacao || ficha) || aba === 'roteiros';
-  $('nome').value = estado.nome;
+  $('percurso').hidden = $('rotas').hidden || !roteiroDoDia();
+  $('viagem').hidden = Boolean(criacao || ficha) || aba === 'roteiros';
+  desenharViagem();
+  desenharReservas();
+  desenharGastos();
+  desenharListas();
+  if (ativo !== $('nome')) $('nome').value = estado.nome;
   $('maximo').value = estado.maxPorDia;
   $('campo-maximo').hidden = estado.dias.length < 2;
   $('mais-dia').disabled = estado.dias.length >= MAX_DIAS;
@@ -426,6 +463,12 @@ function desenhar() {
   desenharMapa();
   desenharFicha();
   if (foco) document.querySelector(`[data-a="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
+  else if (campo && document.activeElement?.id !== campo.id && $(campo.id)) { // a tela se refez enquanto a pessoa digitava
+    const novo = $(campo.id);
+    novo.value = campo.valor;
+    novo.focus({ preventScroll: true });
+    if (campo.cursor !== null) novo.setSelectionRange(campo.cursor, campo.cursor);
+  }
   salvar();
 }
 
@@ -688,7 +731,7 @@ function desenharLugares() {
   if (comNotas) $('contagem').textContent = `${visiveis.length} de ${resultados.length} lugares. ${semPreco ? `${semPreco} sem preço no Google ficaram de fora. ` : ''}${TEXTO_DA_ORDEM[filtro.ordem] ?? ''}Dados: Google Maps.`;
   else if (!google) $('contagem').textContent = 'Para classificar por estrelas, ative o Google Maps: o mapa gratuito não tem notas.';
   $('resultados').innerHTML = visiveis.map((x, n) => linhaDoResultado(x, n + 1, ids, cheio)).join('');
-  $('ver').textContent = ids.size ? `Ver rotas para ${ids.size} ${ids.size === 1 ? 'lugar' : 'lugares'}` : 'Ver rotas';
+  $('ver').textContent = ids.size ? `Ver itinerário com ${ids.size} ${ids.size === 1 ? 'lugar' : 'lugares'}` : 'Ver itinerário';
   $('ver').disabled = !ids.size || !estado.partida;
 }
 
@@ -711,9 +754,98 @@ function compararTransportes() {
   });
 }
 
+/** Troca o conteúdo só se mudou, para não fechar menus nem perder o cursor. */
+function por(id, html) {
+  const alvo = $(id);
+  if (alvo.conteudo === html) return;
+  alvo.conteudo = html;
+  alvo.innerHTML = html;
+}
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const corDoDia = (d) => CORES_DOS_DIAS[d % CORES_DOS_DIAS.length];
+/** Faz a conta ou o desenho como se o dia d fosse o aberto. */
+function noDia(d, fazer) {
+  const [dia, passo] = [estado.dia, estado.passo];
+  if (d !== dia) [estado.dia, estado.passo] = [d, -1];
+  try { return fazer(); } finally { [estado.dia, estado.passo] = [dia, passo]; }
+}
+
+function desenharViagem() {
+  const n = estado.escolhidos.length;
+  const { dias } = estado;
+  $('desfazer').disabled = !historico.length;
+  $('refazer').disabled = !futuro.length;
+  por('resumo-viagem', `${dias.length > 1 ? `${rotulo(dias[0].data)} a ${rotulo(dias.at(-1).data)}, ${dias.length} dias` : rotulo(dias[0].data)} · ${n ? plural(n, 'lugar', 'lugares') : 'nenhum lugar ainda'} · ${reais(somarGastos().total)} previstos`);
+}
+
+function htmlDaReserva(r, apagar) {
+  const [tipo, icone_] = RESERVAS[r.tipo] ?? RESERVAS.outro;
+  const linha = [r.data && rotulo(r.data), r.hora, r.codigo && `código ${esc(r.codigo)}`, r.valor && reais(r.valor)].filter(Boolean).join(' · ');
+  return `<li class="reserva"><span aria-hidden="true">${icone_}</span><div><h3>${esc(r.nome)}</h3><span class="s">${tipo}${linha ? ` · ${linha}` : ''}</span></div>
+    ${apagar === undefined ? '' : `<button type="button" data-a="tirarreserva-${apagar}" aria-label="Remover ${esc(r.nome)}">Remover</button>`}</li>`;
+}
+const emOrdem = (reservas) => reservas.map((r, i) => [r, i]).sort(([a], [b]) => `${a.data || '9'}${a.hora || ''}`.localeCompare(`${b.data || '9'}${b.hora || ''}`));
+
+/** Todas as paradas de um dia no Google Maps, que aceita até 9 no meio do caminho por link. */
+function linkDoDia(pontos) {
+  if (pontos.length > 11) return null;
+  return `https://www.google.com/maps/dir/?${new URLSearchParams({
+    api: '1', travelmode: 'driving', origin: pontoDe(pontos[0]), destination: pontoDe(pontos.at(-1)), waypoints: pontos.slice(1, -1).map(pontoDe).join('|'),
+  })}`;
+}
+
+function htmlDoTrecho(i, corrida, pontos) {
+  const para = pontos[i + 1];
+  const pe = corrida.modo === 'pe';
+  const botao = (modo) => {
+    const c = calcularTrecho(modo, pontos[i], para);
+    return `<button type="button" class="modo ${modo}" data-a="modo-${modo}-${i}" aria-pressed="${corrida.modo === modo}" aria-label="${MODOS[modo].nome}, ${tempo(c.minutos)}${c.preco ? `, ${reais(c.preco)}` : ''}">
+      ${icone(modo)}<span>${tempo(c.minutos)}</span><small>${c.preco ? reais(c.preco) : 'Grátis'}</small></button>`;
+  };
+  const k = `t-${estado.id}-${estado.dia}-${i}`;
+  return `<li class="trecho ${pe ? 'pe' : ''}"><details data-k="${k}" ${expandidos.has(k) ? 'open' : ''}><summary>${icone(corrida.modo)}${tempo(corrida.minutos)}${corrida.km ? `, ${emKm(corrida.km)}` : ''}${corrida.preco ? `, ${reais(corrida.preco)}` : ''}</summary>
+    <div class="modos">${Object.keys(MODOS).map(botao).join('')}</div>
+    <a href="${esc(linkMaps(para, corrida.modo))}" target="_blank" rel="noopener">Abrir no Google Maps</a>${['pe', 'bici'].includes(corrida.modo) ? '' : `<a href="${esc(linkUber(para))}" target="_blank" rel="noopener">Pedir Uber</a>`}</details></li>`;
+}
+
+const ALCA = '<svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="4" r="1.8"/><circle cx="11" cy="4" r="1.8"/><circle cx="5" cy="10" r="1.8"/><circle cx="11" cy="10" r="1.8"/><circle cx="5" cy="16" r="1.8"/><circle cx="11" cy="16" r="1.8"/></svg>';
+function htmlDaParada(e, i, lugar, ultimo) {
+  const indice = estado.escolhidos.findIndex((l) => l.placeId === lugar.id);
+  const l = estado.escolhidos[indice];
+  const k = `p-${estado.id}-${lugar.id}`;
+  return `<li class="parada ${estado.passo === i + 1 ? 'atual' : ''}" data-id="${esc(lugar.id)}">
+    <div class="linha-nome"><button type="button" class="nome" data-a="parada-${i}"><span class="num">${i + 1}</span><span><h3>${esc(lugar.nome)}</h3><span class="s">${e.entrada} às ${e.saida}${e.esperaMinutos ? `, espera ${tempo(e.esperaMinutos)} para abrir` : ''}${lugar.dados?.rating ? ` · ${avaliacao(lugar.dados)}` : ''}</span></span></button>
+    <span class="alca" data-arrastar="${esc(lugar.id)}" title="Arraste para mudar a ordem ou o dia">${ALCA}</span></div>
+    <textarea id="nota-${indice}" data-nota="${esc(lugar.id)}" rows="1" maxlength="1000" aria-label="Notas sobre ${esc(lugar.nome)}" placeholder="Adicionar notas">${esc(l.nota ?? '')}</textarea>
+    <details class="mais" data-k="${esc(k)}" ${expandidos.has(k) ? 'open' : ''}><summary>Ordem, duração e dia</summary><div class="acoes"><button type="button" data-a="sobe-${i}" ${i === 0 ? 'disabled' : ''}>Antes</button><button type="button" data-a="desce-${i}" ${i === ultimo ? 'disabled' : ''}>Depois</button>
+    <button type="button" data-a="menos-${i}" aria-label="Diminuir 15 minutos em ${esc(lugar.nome)}" ${lugar.duracao <= 15 ? 'disabled' : ''}>−</button><span>${tempo(lugar.duracao)}</span><button type="button" data-a="mais-${i}" aria-label="Aumentar 15 minutos em ${esc(lugar.nome)}">+</button>
+    ${escolherDia(l, indice)}<button type="button" data-a="fora-${i}" aria-label="Remover ${esc(lugar.nome)}">Remover</button></div></details></li>`;
+}
+
+/** Um dia do itinerário: reservas, notas, paradas e o caminho entre elas. */
+function htmlDoDia(d) {
+  const doDia = roteiroDoDia();
+  const { data, nota } = estado.dias[d];
+  const reservas = emOrdem(estado.reservas).filter(([r]) => r.data === data);
+  let corpo = '<p class="s" style="padding:12px 0">Dia livre. Adicione um lugar ou arraste um de outro dia.</p>';
+  let resumo = 'Livre';
+  let noMaps = null;
+  if (doDia) {
+    const pontos = pontosDaRota();
+    const ultimo = doDia.etapas.length - 1;
+    const ponta = (passo, hora, texto) => `<li class="parada ${estado.passo === passo ? 'atual' : ''}"><button type="button" class="nome" data-a="ir-${passo}"><span class="num" style="background:var(--sun);color:#0d2038">${passo ? 'F' : 'I'}</span><span><h3>${esc(texto)}</h3><span class="s">${hora}</span></span></button></li>`;
+    corpo = `<ol>${ponta(0, `Saída às ${doDia.saidaDoHotel}`, lidos.partida.nome)}${doDia.etapas.map((e, i) => htmlDoTrecho(i, e.corrida, pontos) + htmlDaParada(e, i, pontos[i + 1], ultimo)).join('')}
+      ${htmlDoTrecho(ultimo + 1, doDia.corridaDeVolta, pontos)}${ponta(ultimo + 2, `Chegada às ${doDia.voltaAoHotel}`, lidos.fim.nome)}</ol>`;
+    resumo = `${plural(doDia.etapas.length, 'lugar', 'lugares')}<br>${tempo(doDia.deslocamentoMinutos)} em trajeto, ${reais(doDia.precoTotal)}`;
+    noMaps = linkDoDia(pontos);
+  }
+  return `<details class="dia" data-d="${d}" style="--d:${corDoDia(d)}" ${fechados.has(`${estado.id}-${data}`) ? '' : 'open'}><summary><h2>${rotulo(data)}</h2><span class="s">${resumo}</span></summary>
+    <textarea id="nota-dia-${d}" data-nota-dia="${d}" rows="1" maxlength="1000" aria-label="Notas de ${rotulo(data)}" placeholder="Notas do dia" style="margin-top:8px">${esc(nota ?? '')}</textarea>
+    ${reservas.length ? `<ul>${reservas.map(([r]) => htmlDaReserva(r)).join('')}</ul>` : ''}${corpo}
+    <div class="acoes"><button type="button" data-a="adicionarem-${d}">Adicionar lugar</button>${noMaps ? `<a href="${esc(noMaps)}" target="_blank" rel="noopener" style="padding:10px">Dia inteiro no Google Maps</a>` : ''}</div></details>`;
+}
+
 function desenharRotas() {
-  const alvo = $('rotas');
-  const desfazer = historico.length ? '<button type="button" data-a="desfazer">Desfazer</button>' : '';
   const varios = estado.dias.length > 1;
   const fora = [
     ...(lidos?.fora ?? []),
@@ -730,64 +862,69 @@ function desenharRotas() {
   ];
   const listaFora = fora.length ? `<h2>Ficou de fora</h2><ul>${fora.map((f) => `<li class="linha"><div><h3>${esc(f.nome ?? 'Lugar')}</h3><span class="s">${esc(f.motivo)}</span></div></li>`).join('')}</ul>` : '';
   if (!atual?.lugares) {
-    alvo.innerHTML = `<div class="topo"><h2>Nenhuma rota para mostrar</h2>${desfazer}</div>
-      <p>${estado.escolhidos.length ? 'Tente outra data, saia mais cedo ou volte mais tarde.' : 'Adicione lugares para montar a rota.'}</p>${listaFora}`;
+    por('rotas', `<h2 style="margin-top:0">${estado.escolhidos.length ? 'Nenhum lugar coube no itinerário' : 'Comece pelo primeiro lugar'}</h2>
+      <p>${!estado.escolhidos.length ? 'Escolha lugares na lista ao lado do mapa. O itinerário se monta sozinho.' : estado.partida ? 'Tente outra data, saia mais cedo ou volte mais tarde, em Ajustes.' : 'Escolha de onde você vai sair: abra um lugar e use Partir daqui.'}</p>
+      <div class="acoes"><button type="button" class="p" data-a="adicionarem-0">Adicionar lugar</button></div>${listaFora}`);
     return;
   }
-  const resumo = (v) => `<b>${reais(v.precoTotal)}</b><span class="s">${varios ? `${v.dias.filter(Boolean).length} ${v.dias.filter(Boolean).length === 1 ? 'dia' : 'dias'}` : `Volta às ${v.dias[0].voltaAoHotel}`}, ${tempo(v.parado)} em trajeto e espera</span>`;
+  const resumo = (v) => `<b>${reais(v.precoTotal)}</b><span class="s">${varios ? plural(v.dias.filter(Boolean).length, 'dia', 'dias') : `Volta às ${v.dias[0].voltaAoHotel}`}, ${tempo(v.parado)} em trajeto e espera</span>`;
   const opcoes = rotas.map((v) => `<button type="button" data-a="rota-${v.prioridades[0]}" aria-pressed="${!estado.plano && v === atual}">
     <span>${esc(v.prioridades.length === 3 ? 'Melhor em tudo' : v.prioridades.map((i) => PRIORIDADES[i].nome).join(' e '))}</span>${resumo(v)}</button>`).join('');
-  const minha = estado.plano ? `<button type="button" aria-pressed="true"><span>Minha rota</span>${resumo(atual)}</button>` : '';
-  const abas = varios ? `<div class="dias" role="group" aria-label="Dias da viagem">${estado.dias.map((d, i) => {
-    const n = atual.dias[i]?.etapas.length ?? 0;
-    return `<button type="button" data-a="dia-${i}" aria-pressed="${i === estado.dia}">${rotulo(d.data)}<span class="s">${n ? `${n} ${n === 1 ? 'lugar' : 'lugares'}, ${reais(atual.dias[i].precoTotal)}` : 'Livre'}</span></button>`;
-  }).join('')}</div>` : '';
-  const cabecalho = `<div class="op">${opcoes}${minha}</div>${abas}
-    <div class="topo"><h2>${varios ? rotulo(estado.dias[estado.dia].data) : 'Paradas'}</h2>${estado.plano ? '<button type="button" data-a="otimizar">Otimizar de novo</button>' : ''}${desfazer}</div>`;
-  const doDia = roteiroDoDia();
+  const minha = estado.plano ? `<button type="button" aria-pressed="true"><span>Minha ordem</span>${resumo(atual)}</button>` : '';
   const temGoogle = [lidos.partida, lidos.fim, ...lidos.lugares].some((p) => ehDoGoogle(p.id));
   const origem = temGoogle ? 'As distâncias de lugares vindos do Google são estimadas em linha reta, sem considerar o sentido das ruas.' : {
     pendente: '', medindo: 'Medindo as distâncias pelas ruas…',
     pronta: 'De carro, distâncias pelas ruas, respeitando mão e contramão. A pé, linha reta com 30% a mais, a 4,5 km/h. Moto e bicicleta são estimadas a partir do carro. Rotas: OSRM, dados © colaboradores do OpenStreetMap.',
     falhou: 'Distâncias estimadas em linha reta: o serviço de rotas não respondeu nesta rede.',
   }[medicao];
-  const rodape = `<p class="s" id="origem-distancia" style="margin-top:16px">${origem}</p>${listaFora}${atual.exato ? '' : '<p class="s" style="margin-top:16px">Com mais de 12 lugares, a divisão em dias é aproximada e pode não ser a melhor possível.</p>'}${lidos.avisos && !exemplo ? '<p class="s" style="margin-top:16px">Há lugares com o horário da semana normal. Confirme se a data for feriado.</p>' : ''}`;
-  if (!doDia) {
-    alvo.innerHTML = `${cabecalho}<p>Dia livre: nenhum lugar ficou aqui. Para trazer um, escolha este dia no lugar, na aba Meu roteiro.</p>${rodape}`;
-    return;
-  }
+  const comparacao = roteiroDoDia() ? `<h2>${rotulo(estado.dias[estado.dia].data)} inteiro no mesmo transporte</h2><div class="modos">${compararTransportes().map((c) => `<button type="button" class="modo ${c.modo}" data-a="tudo-${c.modo}-0" aria-pressed="${estado.transporte === c.modo}">
+    ${icone(c.modo)}<b>${MODOS[c.modo].nome}</b><span>${c.fim ? `Termina ${c.fim}` : 'Não dá tempo'}</span><small>${c.perde ? `Perde ${plural(c.perde, 'lugar', 'lugares')}` : c.passa ? `Passa ${tempo(c.passa)}` : 'Dentro do horário'}</small><small>${c.preco ? reais(c.preco) : 'Grátis'}</small></button>`).join('')}</div>
+    <p class="s" style="margin-top:8px">A escolha vale para todos os dias. ${estado.transporte === 'auto' ? '' : '<button type="button" data-a="tudo-auto-0">Voltar ao recomendado</button>'}</p>` : '';
+  por('rotas', `<div class="op">${opcoes}${minha}</div>${estado.plano ? '<div class="acoes"><button type="button" data-a="otimizar">Otimizar a ordem de novo</button></div>' : ''}
+    ${estado.dias.map((_, d) => noDia(d, () => htmlDoDia(d))).join('')}
+    <div class="acoes" style="margin-top:24px"><button type="button" data-a="maisdia-0" ${estado.dias.length >= MAX_DIAS ? 'disabled' : ''}>Adicionar dia</button></div>
+    ${listaFora}${comparacao}<p class="s" id="origem-distancia" style="margin-top:16px">${origem}</p>${atual.exato ? '' : '<p class="s" style="margin-top:16px">Com mais de 12 lugares, a divisão em dias é aproximada e pode não ser a melhor possível.</p>'}${lidos.avisos && !exemplo ? '<p class="s" style="margin-top:16px">Há lugares com o horário da semana normal. Confirme se a data for feriado.</p>' : ''}`);
+}
 
-  const pontos = pontosDaRota();
-  const trecho = (i, corrida) => {
-    const para = pontos[i + 1];
-    const pe = corrida.modo === 'pe';
-    const indicado = recomendado(pontos[i], para);
-    const botao = (modo) => {
-      const c = calcularTrecho(modo, pontos[i], para);
-      return `<button type="button" class="modo ${modo}" data-a="modo-${modo}-${i}" aria-pressed="${corrida.modo === modo}" aria-label="${MODOS[modo].nome}, ${tempo(c.minutos)}${c.preco ? `, ${reais(c.preco)}` : ''}">
-        ${icone(modo)}<span>${tempo(c.minutos)}</span><small>${c.preco ? reais(c.preco) : 'Grátis'}</small></button>`;
-    };
-    return `<li class="trecho ${pe ? 'pe' : ''}">${MODOS[corrida.modo].de}, ${tempo(corrida.minutos)}${corrida.km ? `, ${corrida.km.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km` : ''}${corrida.preco ? `, cerca de ${reais(corrida.preco)}` : ''}${indicado === 'pe' ? '. Perto: vale ir andando' : ''}
-      <div class="modos">${Object.keys(MODOS).map(botao).join('')}</div>
-      <a href="${esc(linkMaps(para, corrida.modo))}" target="_blank" rel="noopener">Abrir no Google Maps</a>${['pe', 'bici'].includes(corrida.modo) ? '' : `<a href="${esc(linkUber(para))}" target="_blank" rel="noopener">Pedir Uber</a>`}</li>`;
-  };
-  const ultimo = doDia.etapas.length - 1;
-  const paradas = doDia.etapas.map((e, i) => {
-    const lugar = pontos[i + 1];
-    const duracao = lugar.duracao;
-    return `${trecho(i, e.corrida)}<li class="parada ${estado.passo === i + 1 ? 'atual' : ''}">
-      <button type="button" class="nome" data-a="ir-${i + 1}"><span class="num">${i + 1}</span><span><h3>${esc(lugar.nome)}</h3>${e.entrada} às ${e.saida}${e.esperaMinutos ? `, espera ${tempo(e.esperaMinutos)} para abrir` : ''}</span></button>
-      <div class="acoes"><button type="button" data-a="sobe-${i}" ${i === 0 ? 'disabled' : ''}>Antes</button><button type="button" data-a="desce-${i}" ${i === ultimo ? 'disabled' : ''}>Depois</button>
-      <button type="button" data-a="menos-${i}" aria-label="Diminuir 15 minutos em ${esc(lugar.nome)}" ${duracao <= 15 ? 'disabled' : ''}>−</button><span>${tempo(duracao)}</span><button type="button" data-a="mais-${i}" aria-label="Aumentar 15 minutos em ${esc(lugar.nome)}">+</button>
-      <button type="button" data-a="fora-${i}" aria-label="Remover ${esc(lugar.nome)}">Remover</button>${escolherDia(estado.escolhidos.find((l) => l.placeId === lugar.id), estado.escolhidos.findIndex((l) => l.placeId === lugar.id))}</div></li>`;
-  }).join('');
-  const ponta = (passo, hora, texto) => `<li class="parada ${estado.passo === passo ? 'atual' : ''}"><button type="button" class="nome" data-a="ir-${passo}"><span class="num">${passo ? 'F' : 'I'}</span><span><h3>${esc(texto)}</h3>${hora}</span></button></li>`;
-  const comparacao = `<h2>Se fizer tudo no mesmo transporte</h2><div class="modos">${compararTransportes().map((c) => `<button type="button" class="modo ${c.modo}" data-a="tudo-${c.modo}-0" aria-pressed="${estado.transporte === c.modo}">
-    ${icone(c.modo)}<b>${MODOS[c.modo].nome}</b><span>${c.fim ? `Termina ${c.fim}` : 'Não dá tempo'}</span><small>${c.perde ? `Perde ${c.perde} ${c.perde === 1 ? 'lugar' : 'lugares'}` : c.passa ? `Passa ${tempo(c.passa)}` : 'Dentro do horário'}</small><small>${c.preco ? reais(c.preco) : 'Grátis'}</small></button>`).join('')}</div>
-    <p class="s" style="margin-top:8px">Mesmos lugares, na mesma ordem. Seu horário: ${estado.dias[estado.dia].saida} às ${estado.dias[estado.dia].volta}. ${estado.transporte === 'auto' ? '' : '<button type="button" data-a="tudo-auto-0">Voltar ao recomendado</button>'}</p>`;
-  alvo.innerHTML = `${cabecalho}
-    <ol>${ponta(0, `Saída às ${doDia.saidaDoHotel}`, lidos.partida.nome)}${paradas}${trecho(ultimo + 1, doDia.corridaDeVolta)}${ponta(ultimo + 2, `Chegada às ${doDia.voltaAoHotel}`, lidos.fim.nome)}</ol>
-    ${comparacao}${rodape}`;
+// ---------- reservas, gastos e listas ----------
+function desenharReservas() {
+  por('lista-reservas', emOrdem(estado.reservas).map(([r, i]) => htmlDaReserva(r, i)).join('')
+    || '<li class="s">Nenhuma reserva. As que têm data aparecem também no dia certo do itinerário.</li>');
+}
+
+/** Corridas estimadas, reservas com valor e gastos lançados, por categoria. */
+function somarGastos() {
+  const por_ = Object.fromEntries(Object.keys(GASTOS).map((c) => [c, 0]));
+  por_.transporte += atual?.precoTotal ?? 0;
+  for (const r of estado.reservas) por_[GASTO_DA_RESERVA[r.tipo] ?? 'outro'] += r.valor ?? 0;
+  for (const g of estado.gastos) por_[g.tipo in por_ ? g.tipo : 'outro'] += g.valor;
+  return { categorias: por_, total: Object.values(por_).reduce((a, b) => a + b, 0) };
+}
+function desenharGastos() {
+  const { categorias, total } = somarGastos();
+  const { orcamento, pessoas } = estado;
+  const sobra = orcamento ? orcamento - total : null;
+  const maior = Math.max(...Object.values(categorias)) || 1;
+  por('resumo-gastos', `<p class="s">Total previsto</p><p class="total">${reais(total)}</p>
+    ${orcamento ? `<div class="medidor ${sobra < 0 ? 'passou' : ''}"><i style="width:${Math.min(100, (total / orcamento) * 100)}%"></i></div><p>${sobra < 0 ? `Passou ${reais(-sobra)} do orçamento` : `Restam ${reais(sobra)} de ${reais(orcamento)}`}</p>` : ''}
+    ${pessoas > 1 ? `<p>${reais(total / pessoas)} por pessoa, entre ${pessoas}</p>` : ''}
+    <ul class="fatias">${Object.entries(categorias).filter(([, v]) => v).map(([c, v]) => `<li><span>${GASTOS[c]}</span><b>${reais(v)}</b><i style="width:${(v / maior) * 100}%"></i></li>`).join('')}</ul>`);
+  for (const [id, v] of [['orcamento', orcamento ?? ''], ['pessoas', pessoas]]) if (document.activeElement !== $(id)) $(id).value = v;
+  const linha = (nome, tipo, valor, botao = '') => `<li class="linha"><div><h3>${esc(nome)}</h3><span class="s">${tipo}</span></div><b>${reais(valor)}</b>${botao}</li>`;
+  por('lista-gastos', [
+    atual?.precoTotal ? linha('Corridas do itinerário', 'Estimativa automática', atual.precoTotal) : '',
+    ...estado.reservas.filter((r) => r.valor).map((r) => linha(r.nome, 'Reserva', r.valor)),
+    ...estado.gastos.map((g, i) => linha(g.nome, GASTOS[g.tipo] ?? 'Outros', g.valor, `<button type="button" data-a="tirargasto-${i}" aria-label="Remover ${esc(g.nome)}">Remover</button>`)),
+  ].join('') || '<li class="s">Nenhum lançamento ainda.</li>');
+}
+
+function desenharListas() {
+  por('todas-listas', estado.listas.map((l, i) => `<section><div class="topo"><h2>${esc(l.nome)}</h2><span class="s">${l.itens.filter((x) => x.feito).length} de ${l.itens.length}</span><button type="button" data-a="tirarlista-${i}" aria-label="Apagar a lista ${esc(l.nome)}">Apagar</button></div>
+    <ul>${l.itens.map((x, j) => `<li class="item"><label class="marca"><input type="checkbox" data-item="${i}-${j}" ${x.feito ? 'checked' : ''}><span class="${x.feito ? 'feito' : ''}">${esc(x.texto)}</span></label><button type="button" data-a="tiraritem-${i}-${j}" aria-label="Remover ${esc(x.texto)}">Remover</button></li>`).join('')}</ul>
+    <form class="busca" data-lista="${i}" style="margin-top:12px"><input id="item-novo-${i}" type="text" maxlength="120" required aria-label="Novo item em ${esc(l.nome)}" placeholder="Novo item"><button type="submit">Adicionar</button></form></section>`).join('')
+    || '<p class="s">Nenhuma lista. Use um modelo ou crie a sua.</p>');
+  const faltam = Object.keys(MODELOS).filter((m) => !estado.listas.some((l) => l.nome === m));
+  por('modelos', faltam.map((m) => `<button type="button" data-a="modelo-${Object.keys(MODELOS).indexOf(m)}">Usar modelo: ${m}</button>`).join(''));
 }
 
 function pontosDaRota() {
@@ -931,8 +1068,10 @@ function salvarCriacao() {
 
 function desenharCriacao() {
   document.querySelector('.mapa').classList.toggle('criando', Boolean(criacao));
+  $('destino').hidden = !diaDestino || Boolean(criacao);
+  if (diaDestino) $('destino').innerHTML = `Adicionando em ${rotulo(diaDestino)}<button type="button" data-a="semdestino-0">Cancelar</button>`;
   $('criacao').hidden = !criacao || Boolean(ficha);
-  document.querySelector('.abas').hidden = Boolean(criacao || ficha);
+  document.querySelector('.abas').hidden = Boolean(criacao || ficha) || aba === 'roteiros';
   $('ir-info').textContent = criacao ? `Salvar roteiro (${criacao.pontos.length})` : ficha ? 'Sobre o lugar' : 'Informações';
   for (const id of ['criar', 'tudo', 'tracar']) $(id).hidden = Boolean(criacao);
   $('aviso-mapa').hidden = !criacao;
@@ -963,7 +1102,7 @@ function desenharRoteiros() {
       <button type="button" data-a="apagar-${i}" aria-label="Apagar ${esc(r.nome)}" ${roteiros.length < 2 ? 'disabled' : ''}>Apagar</button></li>`;
   }).join('');
   $('roteiros').innerHTML = `<button type="button" class="p ir" style="margin-top:0" data-a="criar-0">Criar roteiro no mapa</button>
-    <div class="topo"><h2>Roteiros salvos</h2>${historico.length ? '<button type="button" data-a="desfazer">Desfazer</button>' : ''}</div>
+    <div class="topo"><h2>Roteiros salvos</h2>${historico.length ? '<button type="button" data-a="desfazer">Desfazer</button>' : ''}<button type="button" data-a="voltar-0">Voltar ao roteiro</button></div>
     <ul>${linhas}</ul><p class="s" style="margin-top:12px">Os roteiros ficam salvos neste navegador.</p>`;
 }
 
@@ -988,6 +1127,7 @@ function desenharEsquemaDaCriacao(svg, w, h) {
 }
 
 function desenharMapa() {
+  desenharDiasNoMapa();
   desenharEsquema();
   desenharRuas();
 }
@@ -1009,6 +1149,31 @@ function desenharAchados() {
 
 const tentadas = new Set(); // rotas que o app já tentou traçar sozinho
 let esperaDoTracado;
+
+/** Os demais dias, para o fundo do mapa. Tocar em uma parada abre o dia dela. */
+function outrosDias() {
+  const outros = { trechos: [], pontos: [] };
+  if (!todosOsDias) return outros;
+  estado.dias.forEach((_, d) => {
+    if (d === estado.dia || !atual.dias[d]) return;
+    noDia(d, () => {
+      const pontos = pontosDaRota();
+      const doDia = roteiroDoDia();
+      [...doDia.etapas.map((e) => e.corrida), doDia.corridaDeVolta].forEach((c, i) => {
+        const pe = c.modo === 'pe';
+        outros.trechos.push({ pe, cor: corDoDia(d), caminho: (!pe && tracados.get(chaveDoTracado(pontos[i], pontos[i + 1]))) || [pontos[i], pontos[i + 1]] });
+      });
+      pontos.slice(1, -1).forEach((p, i) => outros.pontos.push({
+        lat: p.lat, lng: p.lng, nome: p.nome, rotulo: i + 1, cor: corDoDia(d), aoTocar: () => { estado.dia = d; irPara(i + 1); abrirFicha(p.id); },
+      }));
+    });
+  });
+  return outros;
+}
+function desenharDiasNoMapa() {
+  $('dias-mapa').hidden = estado.dias.length < 2 || Boolean(criacao) || !atual?.lugares;
+  por('dias-mapa', `${ruas ? `<button type="button" data-a="todososdias-0" aria-pressed="${todosOsDias}">Todos</button>` : ''}${estado.dias.map((d, i) => `<button type="button" data-a="dia-${i}" style="--d:${corDoDia(i)}" aria-pressed="${i === estado.dia && !(ruas && todosOsDias)}">${rotulo(d.data)}</button>`).join('')}`);
+}
 
 function desenharRuas() {
   clearTimeout(esperaDoTracado);
@@ -1035,10 +1200,10 @@ function desenharRuas() {
   const trechos = corridas.map((c, i) => {
     const pe = c.modo === 'pe';
     const linha = pe ? null : tracados.get(chaveDoTracado(pontos[i], pontos[i + 1]));
-    return { caminho: linha ?? [pontos[i], pontos[i + 1]], pe, falta: !pe && !linha, feito: i < estado.passo, atual: i === estado.passo - 1 };
+    return { cor: corDoDia(estado.dia), caminho: linha ?? [pontos[i], pontos[i + 1]], pe, falta: !pe && !linha, feito: i < estado.passo, atual: i === estado.passo - 1 };
   });
   $('tracar').disabled = !trechos.some((t) => t.falta);
-  ruas.mostrar({ pontos: semVoltaRepetida(pontos), trechos, passo: estado.passo, explorando: explorando(), aoTocar: (i) => { irPara(i); abrirFicha(pontos[i].id); } });
+  ruas.mostrar({ outros: outrosDias(), pontos: semVoltaRepetida(pontos).map((p) => ({ ...p, cor: corDoDia(estado.dia) })), trechos, passo: estado.passo, explorando: explorando(), aoTocar: (i) => { irPara(i); abrirFicha(pontos[i].id); } });
   const rota = pontos.map(pontoDe).join(';');
   if (!exemplo && !$('tracar').disabled && !tentadas.has(rota)) { // espera a pessoa parar de mexer
     esperaDoTracado = setTimeout(() => { tentadas.add(rota); tracar({ avisar: false }); }, 900);
@@ -1078,7 +1243,7 @@ async function abrirRuas(chaveDoMapa) {
     ruas.aoMover(aoMoverMapa);
     if (exemplo) $('fonte').textContent = $('fonte').textContent.replace(' O mapa é esquemático.', '');
     desenharCriacao();
-    desenharRuas();
+    desenharMapa();
   } catch (erro) {
     esconder();
     if (exemplo) $('fonte').textContent += ' O mapa com ruas não carregou nesta rede. Recarregue a página ou tente em outra conexão.';
@@ -1156,6 +1321,14 @@ const mudarDuracao = (i, delta) => {
   mudar({ escolhidos: editar(id, { duracao }) });
 };
 
+/** Inclui um lugar. Se a pessoa escolheu o dia, fixa a data e abre vaga nele. */
+function comLugar(lugar) {
+  if (!diaDestino) return { escolhidos: [...estado.escolhidos, lugar] };
+  const d = estado.dias.findIndex((x) => x.data === diaDestino);
+  const vagas = Math.min(12, (atual?.dias[d]?.etapas.length ?? 0) + 1);
+  return { escolhidos: [...estado.escolhidos, { ...lugar, dia: diaDestino }], maxPorDia: Math.max(estado.maxPorDia, vagas) };
+}
+
 const acoes = {
   fixo: (i) => { const l = estado.escolhidos[i]; mudar({ escolhidos: editar(l.placeId, { prioridade: l.prioridade > 1 ? 1 : 10 }) }); },
   tirar: (i) => mudar({ escolhidos: estado.escolhidos.filter((_, j) => j !== i) }),
@@ -1173,12 +1346,12 @@ const acoes = {
   por: (i) => {
     if (criacao) { marcarDoMapa(resultados[i].placeId); return; }
     const { placeId, nome, dados, semHorario } = resultados[i];
-    mudar({ escolhidos: [...estado.escolhidos, { placeId, nome, dados, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }] });
+    mudar(comLugar({ placeId, nome, dados, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }));
   },
   ver: (i) => abrirFicha(resultados[i].placeId, { mover: true }),
   escolhido: (i) => abrirFicha(estado.escolhidos[i].placeId, { mover: true }),
   fechar: fecharFicha,
-  fichapor: () => { if (criacao) { marcarDaFicha(); return; } const { semHorario, ...l } = itemDaFicha(); mudar({ escolhidos: [...estado.escolhidos, { ...l, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) }] }); },
+  fichapor: () => { if (criacao) { marcarDaFicha(); return; } const { semHorario, ...l } = itemDaFicha(); mudar(comLugar({ ...l, ...(semHorario && { horario: HORARIO_SUPOSTO, suposto: true }) })); },
   fichatirar: () => (criacao ? marcarDaFicha() : mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== ficha.id) })),
   fichasair: () => { const { placeId, nome, dados } = itemDaFicha(); mudar({ partida: { placeId, nome, dados }, plano: null, modos: {} }); },
   fichaterminar: () => { const { placeId, nome, dados } = itemDaFicha(); mudar({ chegada: { placeId, nome, dados }, plano: null }); },
@@ -1189,7 +1362,23 @@ const acoes = {
   terminar: (i) => { const { placeId, nome, dados } = resultados[i]; mudar({ chegada: { placeId, nome, dados }, plano: null }); },
   mesma: () => mudar({ chegada: null, plano: null }),
   tirardia: (i) => mudar({ dias: estado.dias.filter((_, j) => j !== i), dia: 0, plano: null, passo: 0 }),
-  dia: (i) => { estado.dia = i; estado.passo = 0; desenhar(); },
+  dia: (i) => { todosOsDias = false; estado.dia = i; estado.passo = 0; desenhar(); ruas?.verTudo(); document.querySelector(`.dia[data-d="${i}"]`)?.scrollIntoView({ block: 'start' }); },
+  todososdias: () => { todosOsDias = true; estado.passo = 0; desenhar(); ruas?.verTudo(); },
+  parada: (i) => { const { id } = roteiroDoDia().etapas[i]; irPara(i + 1); abrirFicha(id, { mover: true }); },
+  adicionarem: (i) => {
+    diaDestino = estado.dias.length > 1 ? estado.dias[i].data : null;
+    mostrarTela('mapa');
+    desenhar();
+    $('texto').focus();
+  },
+  semdestino: () => { diaDestino = null; desenhar(); },
+  maisdia: () => $('mais-dia').click(),
+  voltar: () => abrir('rotas'),
+  tirarreserva: (i) => anotar({ reservas: estado.reservas.filter((_, j) => j !== i) }),
+  tirargasto: (i) => anotar({ gastos: estado.gastos.filter((_, j) => j !== i) }),
+  tirarlista: (i) => anotar({ listas: estado.listas.filter((_, j) => j !== i) }),
+  tiraritem: (j, i) => mudarLista(Number(i), (itens) => itens.filter((_, k) => k !== j)),
+  modelo: (i) => { const [nome, itens] = Object.entries(MODELOS)[i]; anotar({ listas: [...estado.listas, { nome, itens: itens.map((texto) => ({ texto, feito: false })) }] }); },
   original: (i) => {
     const l = estado.escolhidos[i];
     const semHorario = l.dados && !l.dados.regularOpeningHours;
@@ -1203,7 +1392,7 @@ const acoes = {
   mais: (i) => mudarDuracao(i, 15),
   fora: (i) => { const { id } = roteiroDoDia().etapas[i]; mudar({ escolhidos: estado.escolhidos.filter((l) => l.placeId !== id) }); },
   otimizar: () => mudar({ plano: null, modos: {} }),
-  desfazer: () => { const antes = JSON.parse(historico.pop()); roteiros = antes.roteiros; abrirRoteiro(antes.ativo); },
+  desfazer: () => voltarPara(historico, futuro),
   tudo: (_, transporte) => mudar({ transporte, modos: {}, plano: null }),
   modo: (i, modo) => {
     const pontos = pontosDaRota();
@@ -1215,6 +1404,8 @@ function acionar(evento) {
   const alvo = evento.target.closest('[data-a]');
   if (!alvo || alvo.disabled) return;
   const [acao, ...resto] = alvo.dataset.a.split('-');
+  const dia = alvo.closest('.dia');
+  if (dia && Number(dia.dataset.d) !== estado.dia) [estado.dia, estado.passo] = [Number(dia.dataset.d), 0]; // o botão é de outro dia
   acoes[acao](Number(resto.at(-1)), resto[0]);
 }
 document.addEventListener('click', acionar);
@@ -1251,8 +1442,7 @@ $('antes').onclick = () => irPara(estado.passo - 1);
 $('depois').onclick = () => irPara(estado.passo + 1);
 const abrir = (nome) => { aba = nome; desenhar(); };
 $('aba-roteiros').onclick = () => abrir('roteiros');
-$('aba-lugares').onclick = () => abrir('lugares');
-$('aba-rotas').onclick = () => abrir('rotas');
+for (const nome of PAINEIS.slice(1)) $(`aba-${nome}`).onclick = () => abrir(nome);
 $('ver').onclick = () => { abrir('rotas'); $('aba-rotas').scrollIntoView({ block: 'nearest' }); };
 $('dias').addEventListener('change', (e) => {
   const { campo, i } = e.target.dataset;
@@ -1270,7 +1460,7 @@ $('dias').addEventListener('change', (e) => {
 });
 $('mais-dia').onclick = () => {
   const ultimo = estado.dias.at(-1);
-  mudar({ dias: [...estado.dias, { ...ultimo, data: somarDias(ultimo.data, 1) }], plano: null });
+  mudar({ dias: [...estado.dias, { ...ultimo, nota: undefined, data: somarDias(ultimo.data, 1) }], plano: null });
 };
 $('maximo').onchange = (e) => mudar({ maxPorDia: Math.min(12, Math.max(1, Math.round(Number(e.target.value)) || 4)), plano: null });
 document.addEventListener('change', (e) => {
@@ -1284,8 +1474,115 @@ document.addEventListener('change', (e) => {
   }
   mudar({ escolhidos: editar(placeId, { dia }), plano });
 });
-$('nome').onchange = (e) => mudar({ nome: e.target.value.trim() || 'Sem nome' });
-$('roteiro').onchange = (e) => abrirRoteiro(e.target.value);
+$('nome').onchange = (e) => anotar({ nome: e.target.value.trim() || 'Sem nome' });
+$('desfazer').onclick = () => voltarPara(historico, futuro);
+$('refazer').onclick = () => voltarPara(futuro, historico);
+
+const opcoesDe = (tipos) => Object.entries(tipos).map(([id, nome]) => `<option value="${id}">${[nome].flat()[0]}</option>`).join('');
+$('reserva-tipo').innerHTML = opcoesDe(RESERVAS);
+$('gasto-tipo').innerHTML = opcoesDe(GASTOS);
+const valorDe = (id) => Math.round(Number($(id).value) * 100) / 100 || 0;
+$('nova-reserva').onsubmit = (e) => {
+  e.preventDefault();
+  const [tipo, nome, data, hora, codigo] = ['tipo', 'nome', 'data', 'hora', 'codigo'].map((x) => $(`reserva-${x}`).value.trim());
+  if (!nome) return;
+  const reserva = { tipo, nome, data, hora, codigo, valor: valorDe('reserva-valor') };
+  e.target.reset();
+  anotar({ reservas: [...estado.reservas, reserva] });
+};
+$('novo-gasto').onsubmit = (e) => {
+  e.preventDefault();
+  const gasto = { nome: $('gasto-nome').value.trim(), valor: valorDe('gasto-valor'), tipo: $('gasto-tipo').value };
+  if (!gasto.nome || !gasto.valor) return;
+  e.target.reset();
+  anotar({ gastos: [...estado.gastos, gasto] });
+  $('gasto-nome').focus();
+};
+for (const [id, ler] of [['orcamento', (v) => v || null], ['pessoas', (v) => Math.min(50, Math.max(1, Math.round(v) || 1))]]) {
+  $(id).oninput = () => { estado[id] = ler(valorDe(id)); desenharGastos(); salvar(); };
+}
+function mudarLista(i, mudarItens) {
+  anotar({ listas: estado.listas.map((l, k) => (k === i ? { ...l, itens: mudarItens(l.itens) } : l)) });
+}
+$('nova-lista').onsubmit = (e) => {
+  e.preventDefault();
+  const nome = $('lista-nome').value.trim();
+  if (!nome) return;
+  e.target.reset();
+  anotar({ listas: [...estado.listas, { nome, itens: [] }] });
+  $(`item-novo-${estado.listas.length - 1}`).focus();
+};
+$('todas-listas').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const i = Number(e.target.dataset.lista);
+  const campo = $(`item-novo-${i}`);
+  const texto = campo.value.trim();
+  if (!texto) return;
+  campo.value = '';
+  mudarLista(i, (itens) => [...itens, { texto, feito: false }]);
+  $(`item-novo-${i}`).focus();
+});
+$('todas-listas').addEventListener('change', (e) => {
+  if (!e.target.dataset.item) return;
+  const [i, j] = e.target.dataset.item.split('-').map(Number);
+  mudarLista(i, (itens) => itens.map((x, k) => (k === j ? { ...x, feito: e.target.checked } : x)));
+});
+// Notas: guardadas a cada letra, sem refazer a tela.
+$('rotas').addEventListener('input', (e) => {
+  const { nota, notaDia } = e.target.dataset;
+  if (nota) estado.escolhidos = editar(nota, { nota: e.target.value });
+  else if (notaDia) estado.dias = estado.dias.map((d, i) => (i === Number(notaDia) ? { ...d, nota: e.target.value } : d));
+  else return;
+  salvar();
+});
+$('rotas').addEventListener('toggle', (e) => {
+  const { k, d } = e.target.dataset;
+  if (k) { if (e.target.open) expandidos.add(k); else expandidos.delete(k); }
+  if (d) { const chave = `${estado.id}-${estado.dias[d]?.data}`; if (e.target.open) fechados.delete(chave); else fechados.add(chave); }
+}, true);
+
+// ---------- arrastar paradas ----------
+/** Põe a parada antes de outra, ou no fim do dia. */
+function soltarParada(id, dia, antesDe) {
+  if (id === antesDe) return;
+  const plano = planoAtual().map((ids) => ids.filter((x) => x !== id));
+  const i = antesDe ? plano[dia].indexOf(antesDe) : -1;
+  plano[dia].splice(i < 0 ? plano[dia].length : i, 0, id);
+  const fixo = estado.escolhidos.find((l) => l.placeId === id).dia;
+  mudar({ plano, dia, passo: 0, ...(fixo && { escolhidos: editar(id, { dia: estado.dias[dia].data }) }) });
+}
+$('rotas').addEventListener('pointerdown', (e) => {
+  const alca = e.target.closest('[data-arrastar]');
+  if (!alca || e.button) return;
+  e.preventDefault();
+  const id = alca.dataset.arrastar;
+  const painel = document.querySelector('.painel');
+  const rolagem = painel.scrollHeight > painel.clientHeight + 1 ? painel : document.scrollingElement;
+  alca.closest('.parada').classList.add('arrastando');
+  let destino = null;
+  const limpar = () => { for (const x of $('rotas').querySelectorAll('.solta,.solta-fim')) x.classList.remove('solta', 'solta-fim'); };
+  const mover = ({ clientX, clientY }) => {
+    if (clientY < 90) rolagem.scrollBy(0, -14); else if (clientY > innerHeight - 90) rolagem.scrollBy(0, 14);
+    limpar();
+    const dia = document.elementFromPoint(clientX, clientY)?.closest('.dia');
+    destino = null;
+    if (!dia) return;
+    const seguinte = [...dia.querySelectorAll('.parada[data-id]')].find((p) => { const c = p.getBoundingClientRect(); return clientY < c.top + c.height / 2; });
+    destino = { dia: Number(dia.dataset.d), antesDe: seguinte?.dataset.id };
+    if (seguinte) seguinte.classList.add('solta'); else dia.classList.add('solta-fim');
+  };
+  const fim = (ev) => {
+    removeEventListener('pointermove', mover);
+    removeEventListener('pointerup', fim);
+    removeEventListener('pointercancel', fim);
+    limpar();
+    document.querySelector('.arrastando')?.classList.remove('arrastando');
+    if (ev.type === 'pointerup' && destino) soltarParada(id, destino.dia, destino.antesDe);
+  };
+  addEventListener('pointermove', mover);
+  addEventListener('pointerup', fim);
+  addEventListener('pointercancel', fim);
+});
 const incluir = (roteiro, destino) => { guardarHistorico(); roteiros.push(roteiro); aba = destino; abrirRoteiro(roteiro.id); };
 $('criar').onclick = comecarCriacao;
 $('cancelar-novo').onclick = sairDaCriacao;

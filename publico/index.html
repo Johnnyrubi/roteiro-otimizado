@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Roteiro do dia</title>
-<meta name="claude:search" content="Planejador de roteiro de um dia. A pessoa escolhe os lugares e o ponto de partida, compara rotas por preço e tempo, muda a ordem, o transporte e a duração de cada parada e percorre o trajeto passo a passo em um mapa ao lado das informações do lugar, com fotos, notas e comentários. Também: itinerário, planejador de passeio, otimizador de rotas.">
+<meta name="claude:search" content="Planejador de roteiro de um dia. A pessoa escolhe os lugares e o ponto de partida, compara rotas por preço e tempo, muda a ordem, o transporte e a duração de cada parada e percorre o trajeto passo a passo em um mapa ao lado do itinerário por dia, com notas, reservas, gastos e listas de viagem. Também: itinerário, planejador de passeio, otimizador de rotas.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
 <style>
@@ -33,10 +33,10 @@ main{display:grid;min-height:100vh}
 #ruas{position:absolute;inset:0;isolation:isolate;color:#0d2038;visibility:hidden}.com-ruas #ruas{visibility:visible}.com-ruas #mapa{visibility:hidden}
 .ferramentas{display:flex;flex-wrap:wrap;gap:8px;padding:12px 20px 0}.ferramentas button{background:transparent;color:#fff;border-color:#ffffff80}
 .pino{position:relative;width:36px;height:36px;color:#fff;font:800 15px Figtree,system-ui,sans-serif;cursor:pointer}
-.pino i{position:absolute;inset:0;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#0a56a3;border:3px solid #fff;box-shadow:-2px 3px 6px #0005}
+.pino i{position:absolute;inset:0;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pino,#0a56a3);border:3px solid #fff;box-shadow:-2px 3px 6px #0005}
 .pino span{position:absolute;inset:0;display:grid;place-items:center}
-.pino b{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);width:max-content;max-width:190px;padding:3px 10px;border-radius:8px;background:#0d2038;font-size:14px;line-height:1.3;text-align:center}
-.pino.casa{color:#0d2038}.pino.casa i{background:#ffcf33}.pino.atual{color:#fff}.pino.atual i{background:#d63c1c}
+.pino b{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);width:max-content;max-width:190px;padding:3px 10px;border-radius:8px;background:#0d2038;color:#fff;font-size:14px;line-height:1.3;text-align:center}
+.pino.casa{color:#0d2038}.pino.casa i{background:#ffcf33}.pino.atual{z-index:1}.pino.atual i{outline:3px solid #0d2038}.de-outro-dia{opacity:.75}
 .achado{position:absolute;transform:translate(-50%,-100%);padding:3px 9px;border-radius:12px;border:2px solid #fff;background:#6b2fa0;color:#fff;font:800 13px/1.3 Figtree,system-ui,sans-serif;white-space:nowrap;box-shadow:0 2px 5px #0005;cursor:pointer}
 .eu{width:20px;height:20px;border-radius:50%;border:3px solid #fff;background:#1a73e8;box-shadow:0 0 0 6px #1a73e833,0 1px 4px #0006}
 gmp-advanced-marker .achado{position:static;transform:none}.achado.sem{width:18px;height:18px;padding:0;border-radius:50%}.achado.ativo{background:#d63c1c}
@@ -81,7 +81,7 @@ gmp-advanced-marker .achado{position:static;transform:none}.achado.sem{width:18p
     <button id="perto-de-mim" type="button">Perto de mim</button>
     <button id="na-area" type="button" hidden>Buscar nesta área</button>
   </div>
-  <div class="tela"><svg id="mapa" role="group" aria-label="Mapa esquemático das paradas"></svg><div id="ruas" role="region" aria-label="Mapa com ruas"></div></div>
+  <div class="tela"><svg id="mapa" role="group" aria-label="Mapa esquemático das paradas"></svg><div id="ruas" role="region" aria-label="Mapa com ruas"></div><div id="dias-mapa" role="group" aria-label="Dias no mapa" hidden></div></div>
 </section>
   <section class="procurar" aria-label="Lugares">
     <form id="busca" class="busca">
@@ -99,6 +99,7 @@ gmp-advanced-marker .achado{position:static;transform:none}.achado.sem{width:18p
         <label class="marca"><input id="so-abertos" type="checkbox"> Abertos agora</label>
       </div></details>
     </div>
+    <p id="destino" class="cartao" hidden></p>
     <p id="contagem" class="s" role="status" style="margin-top:12px"></p>
     <ol id="resultados"></ol>
     <button id="mostrar-mais" type="button" hidden style="margin-top:12px">Mostrar mais</button>
@@ -134,13 +135,17 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
 </style>
 <section class="painel" aria-label="Informações">
   <article id="ficha" aria-label="Sobre o lugar" hidden></article>
+  <header id="viagem">
+    <div class="acoes"><button id="aba-roteiros" type="button">Meus roteiros</button><span class="s">Salvo neste navegador</span><button id="desfazer" type="button">Desfazer</button><button id="refazer" type="button">Refazer</button></div>
+    <input id="nome" type="text" maxlength="60" autocomplete="off" aria-label="Nome do roteiro">
+    <p id="resumo-viagem"></p>
+  </header>
   <div class="abas" role="tablist">
-    <button id="aba-roteiros" role="tab" aria-controls="roteiros" type="button">Roteiros</button>
-    <button id="aba-lugares" role="tab" aria-controls="lugares" type="button">Meu roteiro</button>
-    <button id="aba-rotas" role="tab" aria-controls="rotas" type="button">Rotas</button>
-  </div>
-  <div class="roteiros" id="troca">
-    <label>Roteiro<select id="roteiro"></select></label>
+    <button id="aba-rotas" role="tab" aria-controls="rotas" type="button">Itinerário</button>
+    <button id="aba-reservas" role="tab" aria-controls="reservas" type="button">Reservas</button>
+    <button id="aba-gastos" role="tab" aria-controls="gastos" type="button">Gastos</button>
+    <button id="aba-listas" role="tab" aria-controls="listas" type="button">Listas</button>
+    <button id="aba-lugares" role="tab" aria-controls="lugares" type="button">Ajustes</button>
   </div>
   <form id="criacao" hidden>
     <h2 tabindex="-1">Criar roteiro</h2>
@@ -151,11 +156,34 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
     <div class="acoes" style="margin-top:16px"><button id="salvar-novo" class="p" type="submit">Salvar roteiro</button><button id="cancelar-novo" type="button">Cancelar</button></div>
   </form>
 
-  <div id="roteiros" role="tabpanel" aria-labelledby="aba-roteiros" hidden></div>
+  <div id="roteiros" hidden></div>
+
+  <div id="reservas" role="tabpanel" aria-labelledby="aba-reservas" hidden>
+    <ul id="lista-reservas"></ul>
+    <form id="nova-reserva" class="cartao"><h2>Adicionar reserva</h2>
+      <div class="campos"><label>Tipo<select id="reserva-tipo"></select></label><label>Nome<input id="reserva-nome" type="text" maxlength="80" required placeholder="Hotel, voo ou restaurante"></label>
+      <label>Data<input id="reserva-data" type="date"></label><label>Hora<input id="reserva-hora" type="time"></label>
+      <label>Código da reserva<input id="reserva-codigo" type="text" maxlength="40" autocomplete="off"></label><label>Valor em R$<input id="reserva-valor" type="number" min="0" step="0.01" inputmode="decimal"></label></div>
+      <button type="submit" class="p">Adicionar reserva</button></form>
+  </div>
+
+  <div id="gastos" role="tabpanel" aria-labelledby="aba-gastos" hidden>
+    <div id="resumo-gastos"></div>
+    <div class="campos"><label>Orçamento em R$<input id="orcamento" type="number" min="0" step="10" inputmode="decimal" placeholder="Sem limite"></label><label>Dividir entre<input id="pessoas" type="number" min="1" max="50" inputmode="numeric" aria-label="Número de pessoas para dividir"></label></div>
+    <h2>Lançamentos</h2><ul id="lista-gastos"></ul>
+    <form id="novo-gasto" class="cartao"><h2>Adicionar gasto</h2>
+      <div class="campos"><label>Descrição<input id="gasto-nome" type="text" maxlength="80" required></label><label>Valor em R$<input id="gasto-valor" type="number" min="0.01" step="0.01" inputmode="decimal" required></label><label>Categoria<select id="gasto-tipo"></select></label></div>
+      <button type="submit" class="p">Adicionar gasto</button></form>
+  </div>
+
+  <div id="listas" role="tabpanel" aria-labelledby="aba-listas" hidden>
+    <div id="todas-listas"></div>
+    <form id="nova-lista" class="cartao"><h2>Criar lista</h2><div class="busca"><input id="lista-nome" type="text" maxlength="60" required aria-label="Nome da lista" placeholder="Nome da lista"><button type="submit" class="p">Criar</button></div>
+      <div id="modelos" class="acoes"></div></form>
+  </div>
 
   <div id="lugares" role="tabpanel" aria-labelledby="aba-lugares">
-    <label id="campo-nome" style="margin-bottom:16px">Nome do roteiro<input id="nome" type="text" maxlength="60" autocomplete="off"></label>
-    <div id="do-roteiro"><h2>Meu roteiro</h2>
+    <div id="do-roteiro"><h2 style="margin-top:0">Saída e chegada</h2>
     <h3 id="partida"></h3>
     <button id="partir-daqui" type="button" style="margin-top:8px">Partir da minha localização</button>
     <p id="chegada" class="linha" style="border:0;padding:4px 0"></p>
@@ -165,7 +193,7 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
       <label id="campo-maximo" class="marca">Até <input id="maximo" type="number" min="1" max="12" inputmode="numeric" style="width:72px"> lugares por dia</label></div>
     <div class="campos"><label>Transporte<select id="transporte"><option value="auto">Recomendado (a pé até 10 min)</option><option value="carro">Só carro</option><option value="moto">Só moto</option><option value="bici">Só bicicleta</option><option value="pe">Só a pé</option></select></label>
     <label>Trânsito<select id="transito"><option value="1">Livre</option><option value="1.4">Normal (40% mais lento)</option><option value="2">Pesado (o dobro do tempo)</option></select></label></div>
-    <h2>Vou visitar</h2>
+    <h2>Lugares e horários</h2>
     <ul id="escolhidos"></ul>
     <button id="ver" class="p ir" type="button"></button></div>
     <details id="config">
@@ -197,7 +225,6 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
 .trecho a{display:inline-flex;align-items:center;min-height:44px;margin-right:16px}
 </style>
   <div id="percurso" hidden>
-  <p class="cores"><span>Carro, moto ou bicicleta</span><span>A pé</span></p>
   <div class="passo">
     <button id="antes" type="button">Voltar</button>
     <p id="legenda" aria-live="polite"></p>
@@ -225,14 +252,34 @@ h2{font-size:22px;line-height:1.2;font-weight:800;margin:24px 0 8px}h3{font-size
 .tem{display:flex;flex-wrap:wrap;gap:6px 18px}.tem li::before{content:"✓";margin-right:6px;font-weight:800;color:light-dark(#12702f,#6fe39a)}
 .comentario{padding:16px 0;border-top:1px solid var(--line)}.comentario header{display:flex;gap:12px;align-items:center;margin-bottom:8px;line-height:1.35}
 .comentario img{width:40px;height:40px;border-radius:50%;flex:none}.comentario p{white-space:pre-line;overflow-wrap:anywhere}
+#viagem{margin-bottom:16px}#viagem .acoes{margin:0}#viagem .acoes span{flex:1}
+#viagem #nome{height:auto;margin:10px -8px 0;padding:2px 8px;width:calc(100% + 16px);border-color:transparent;background:transparent;font-size:clamp(26px,3vw,34px);line-height:1.2;font-weight:800;letter-spacing:-.01em}#viagem #nome:hover,#viagem #nome:focus{border-color:var(--soft)}
+.painel .abas{position:sticky;top:0;z-index:4;display:flex;overflow-x:auto;gap:4px;margin-inline:-4px}.painel .abas button{flex:1 0 auto;padding:0 12px}
+.cartao{padding:16px;border-radius:12px;background:var(--zone);margin-top:24px}.cartao h2{margin:0 0 4px}
+#destino{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:8px 8px 8px 14px;font-weight:600}
+.dia{--c:light-dark(var(--d),color-mix(in srgb,var(--d) 50%,#fff));margin-top:28px}
+.dia>summary{gap:10px;min-height:56px;border-bottom:3px solid var(--c)}.dia>summary::before,.dia[open]>summary::before{content:"";width:9px;height:9px;flex:none;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 4px}.dia[open]>summary::before{transform:rotate(45deg)}
+.dia>summary h2{margin:0;flex:1}.dia>summary .s{font-weight:400;text-align:right}.dia .num{background:var(--d);color:#fff}
+.dia .parada{border:0;padding:10px 8px;margin:0 -8px;border-radius:10px}.dia .parada.atual{background:var(--zone)}.dia .parada .linha-nome{display:flex;gap:10px;align-items:center}.dia .parada .nome{flex:1;min-height:48px}
+.dia .trecho,.dia .trecho.pe{margin-left:17px;padding:0 0 0 22px;border-left:3px solid var(--c)}.dia .trecho.pe{border-left-style:dotted}.trecho>details>summary{font-weight:400;font-size:15px;gap:8px;color:var(--soft)}.trecho>details>summary .ic{width:22px;height:22px}.trecho>details[open]{padding-bottom:12px}
+.alca{flex:none;width:44px;height:48px;padding:0;border:0;background:transparent;color:var(--soft);cursor:grab;touch-action:none;display:grid;place-items:center}.arrastando{opacity:.4}.solta::before{content:"";display:block;height:4px;border-radius:2px;background:var(--act);margin:-7px 0 3px}.dia.solta-fim{box-shadow:0 5px 0 -1px var(--act)}
+textarea{display:block;width:100%;min-height:44px;padding:9px 12px;border:1px solid transparent;border-radius:8px;background:transparent;color:inherit;font:inherit;resize:none;field-sizing:content}textarea:hover,textarea:focus{border-color:var(--soft);background:var(--bg)}textarea::placeholder{color:var(--soft)}
+.parada textarea{margin-left:34px;width:calc(100% - 34px)}.parada .mais{margin-left:46px}.parada .mais>summary{font-size:14px;color:var(--soft)}
+.reserva{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.reserva>span:first-child{font-size:24px;width:32px;text-align:center}.reserva>div{flex:1}
+.total{font-size:40px;line-height:1.1;font-weight:800}.medidor{height:14px;border-radius:7px;background:var(--line);overflow:hidden;margin:12px 0 6px}.medidor i{display:block;height:100%;background:light-dark(#12702f,#6fe39a)}.medidor.passou i{background:var(--act)}
+.fatias{margin:16px 0}.fatias li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:6px 0}.fatias i{grid-column:1/-1;height:6px;border-radius:3px;background:light-dark(#0a56a3,#7fbdf5)}
+.item{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}.item .marca{flex:1}.item .feito{text-decoration:line-through;color:var(--soft)}
+#todas-listas section{margin-bottom:32px}#todas-listas .topo{margin-top:0}#modelos{margin-top:12px}
+#dias-mapa{position:absolute;z-index:2;left:12px;bottom:26px;max-width:calc(100% - 84px);display:flex;gap:6px;overflow-x:auto;padding:4px}#dias-mapa button{flex:none;background:var(--bg);color:var(--ink);border:0;border-radius:22px;box-shadow:0 2px 6px #0004}#dias-mapa button::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:50%;background:var(--d,transparent)}#dias-mapa button:first-child:not([style])::before{display:none}#dias-mapa [aria-pressed=true]{background:#0d2038;color:#fff;outline:2px solid #fff}
+#percurso .cores span::before{border-top-color:currentColor}
 #erro{position:fixed;z-index:20;left:50%;bottom:20px;transform:translateX(-50%);width:min(560px,calc(100% - 32px));margin:0;display:flex;gap:12px;align-items:center;justify-content:space-between;background:#0d2038;color:#fff;box-shadow:0 4px 18px #0006}#erro button{background:transparent;border-color:#ffffff80}
 .telas{display:none}
-@media(min-width:900px){main{height:100vh}.esquerda,.painel{height:100vh;overflow-y:auto}.mapa,.com-ruas{position:sticky;top:0;z-index:3;height:46vh}.painel{border-left:1px solid var(--line)}}
+@media(min-width:900px){main{height:100vh}.esquerda,.painel{height:100vh;overflow-y:auto}.mapa,.com-ruas{position:sticky;top:0;z-index:3;height:46vh}.painel{border-left:1px solid var(--line)}.painel .abas{top:-20px}}
 @media(max-width:899px){
 main{padding-bottom:64px}body[data-tela=mapa] .painel,body[data-tela=info] .esquerda{display:none}
 .telas{position:fixed;z-index:10;inset:auto 0 0;display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border-top:1px solid var(--line)}
 .telas button{min-height:64px;border:0;border-radius:0;border-top:4px solid transparent}.telas [aria-current=true]{border-top-color:var(--act);color:var(--act)}
-#erro{bottom:80px}}
+#erro{bottom:80px}#viagem .acoes{justify-content:space-between}#viagem .acoes span{display:none}.painel .abas{gap:0}.painel .abas button{padding:0 5px;font-size:15px}}
 </style>
   <div id="rotas" role="tabpanel" aria-labelledby="aba-rotas" hidden></div>
   <p id="fonte" class="s" style="margin-top:24px"></p>

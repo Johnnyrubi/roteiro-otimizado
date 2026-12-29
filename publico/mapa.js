@@ -1,13 +1,13 @@
 /**
  * Mapas com ruas. Os dois têm a mesma interface:
- *   mostrar({ pontos, trechos, passo, aoTocar }) e verTudo()
+ *   mostrar({ pontos, trechos, passo, aoTocar, outros }) e verTudo(); outros: { trechos, pontos } dos demais dias, ao fundo
  *   aoTocarVazio(f) avisa o ponto { lat, lng } tocado fora dos alfinetes
  *   eu(ponto) marca onde a pessoa está; aoMover(f) avisa quando o mapa para de se mover
  *   achados({ lugares: [{ id, nome, lat, lng, nota, icone, ativo }], aoTocar }), enquadrar(pontos), ir(ponto), area()
  * trechos: [{ caminho: [{lat, lng}], pe, feito, atual }]
  */
-// Azul para carro, moto e bicicleta; verde para a pé. O trecho atual fica mais grosso.
-const cor = (t) => (t.pe ? '#12833f' : '#0a56a3');
+// Cada dia tem sua cor; a pé é pontilhado. O trecho atual fica mais grosso.
+const cor = (t) => t.cor ?? '#0a56a3';
 const LEAFLET = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
 
 function carregar(tag, atributos) {
@@ -20,12 +20,13 @@ function carregar(tag, atributos) {
 }
 
 /** Alfinete com o número da parada. O da parada atual mostra também o nome. */
-function alfinete(i, atual, { nome, rotulo }) {
+function alfinete(i, atual, { nome, rotulo, cor: fundo }) {
   const el = document.createElement('div');
   el.className = `pino${i ? '' : ' casa'}${atual ? ' atual' : ''}`;
   const numero = document.createElement('span');
   numero.textContent = rotulo ?? (i || 'I');
   el.append(document.createElement('i'), numero);
+  if (fundo && i) el.style.setProperty('--pino', fundo);
   if (atual) el.append(Object.assign(document.createElement('b'), { textContent: nome }));
   return el;
 }
@@ -86,7 +87,7 @@ export async function mapaLivre(alvo) {
   let ultimo = [];
   let marcaDaPessoa = null;
   // Sem largura, o mapa está na tela escondida do celular: enquadra quando ela abrir.
-  const ver = (caminho) => alvo.clientWidth && mapa.fitBounds(L.latLngBounds(caminho), { paddingTopLeft: [48, 120], paddingBottomRight: [56, 24], maxZoom: 17, animate: !semMovimento });
+  const ver = (caminho) => alvo.clientWidth && mapa.fitBounds(L.latLngBounds(caminho), { paddingTopLeft: [48, 120], paddingBottomRight: [56, 60], maxZoom: 17, animate: !semMovimento });
   let enquadrado = [];
   new ResizeObserver(() => {
     if (!alvo.clientWidth) return;
@@ -94,8 +95,13 @@ export async function mapaLivre(alvo) {
     if (enquadrado.length) ver(enquadrado);
   }).observe(alvo);
   return {
-    mostrar({ pontos, trechos, passo, aoTocar, explorando }) {
+    mostrar({ pontos, trechos, passo, aoTocar, explorando, outros = { trechos: [], pontos: [] } }) {
       camada.clearLayers();
+      for (const t of outros.trechos) L.polyline(t.caminho, { color: cor(t), weight: 4, opacity: 0.45, dashArray: t.pe ? '1 9' : null }).addTo(camada);
+      for (const p of outros.pontos) {
+        L.marker(p, { icon: L.divIcon({ html: alfinete(1, false, p), className: 'de-outro-dia', iconSize: [36, 36], iconAnchor: [18, 43] }), title: p.nome, alt: p.nome, zIndexOffset: -500 })
+          .on('click', p.aoTocar).addTo(camada);
+      }
       for (const t of trechos) {
         L.polyline(t.caminho, { color: '#fff', weight: t.atual ? 13 : 9, opacity: 0.9 }).addTo(camada);
       }
@@ -111,9 +117,9 @@ export async function mapaLivre(alvo) {
           title: p.nome, alt: p.nome, zIndexOffset: i === passo % pontos.length ? 1000 : 0,
         }).on('click', () => aoTocar(i)).addTo(camada);
       });
-      ultimo = trechos.flatMap((t) => t.caminho);
+      ultimo = [...trechos, ...outros.trechos].flatMap((t) => t.caminho);
       if (deveMover({ pontos, passo, explorando })) {
-        enquadrado = enquadrar(pontos, trechos, passo);
+        enquadrado = passo === 0 ? ultimo : enquadrar(pontos, trechos, passo);
         ver(enquadrado);
       }
     },
@@ -186,7 +192,7 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
     if (!alvo.clientWidth) return; // tela escondida no celular
     const limites = new LatLngBounds();
     for (const p of caminho) limites.extend(p);
-    mapa.fitBounds(limites, { top: 120, right: 64, bottom: 40, left: 48 });
+    mapa.fitBounds(limites, { top: 120, right: 64, bottom: 70, left: 48 });
     maps.event.addListenerOnce(mapa, 'idle', () => { if (mapa.getZoom() > 17) mapa.setZoom(17); });
   };
   let largura = 0;
@@ -196,8 +202,17 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
     if (enquadrado.length) ver(enquadrado);
   }).observe(alvo);
   return {
-    mostrar({ pontos, trechos, passo, aoTocar, explorando }) {
+    mostrar({ pontos, trechos, passo, aoTocar, explorando, outros = { trechos: [], pontos: [] } }) {
       limpar();
+      const simples = ({ lat, lng }) => ({ lat, lng });
+      for (const t of outros.trechos) itens.push(new Polyline({ map: mapa, path: t.caminho.map(simples), strokeColor: cor(t), strokeWeight: 4, strokeOpacity: 0.45, zIndex: 0 }));
+      for (const p of outros.pontos) {
+        const content = alfinete(1, false, p);
+        content.classList.add('de-outro-dia');
+        const pino = new AdvancedMarkerElement({ map: mapa, position: simples(p), title: p.nome, content, gmpClickable: true, zIndex: 0 });
+        pino.addEventListener('gmp-click', p.aoTocar);
+        itens.push(pino);
+      }
       for (const t of trechos) { // borda branca, para a rota aparecer sobre qualquer rua
         itens.push(new Polyline({ map: mapa, path: t.caminho.map(({ lat, lng }) => ({ lat, lng })), strokeColor: '#fff', strokeWeight: t.atual ? 13 : 9, strokeOpacity: 0.9, zIndex: 0 }));
       }
@@ -218,9 +233,9 @@ export async function mapaGoogle(alvo, chave, aoTocarLugar) {
         pino.addEventListener('gmp-click', () => aoTocar(i));
         itens.push(pino);
       });
-      ultimo = trechos.flatMap((t) => t.caminho);
+      ultimo = [...trechos, ...outros.trechos].flatMap((t) => t.caminho);
       if (deveMover({ pontos, passo, explorando })) {
-        enquadrado = enquadrar(pontos, trechos, passo);
+        enquadrado = passo === 0 ? ultimo : enquadrar(pontos, trechos, passo);
         ver(enquadrado);
       }
     },
